@@ -1393,6 +1393,7 @@ FractureAuxCells<TypeTag>::bindPieces_(const FractureModel& fractures)
         return false;
     }
     const auto previousActive = this->numActive();
+    const auto previousPieceSlot = this->pieceSlot_;
     std::vector<std::pair<unsigned, unsigned>> previousPairs;
     for (const auto& c : this->connections_) {
         previousPairs.emplace_back(c.dof1, c.dof2);
@@ -1479,7 +1480,9 @@ FractureAuxCells<TypeTag>::bindPieces_(const FractureModel& fractures)
     for (const auto& c : this->connections_) {
         pairs.emplace_back(c.dof1, c.dof2);
     }
-    return (pairs != previousPairs) || (active != previousActive);
+    // a grown fracture inside the same pieces still needs the flow re-solved on it
+    return (pairs != previousPairs) || (active != previousActive)
+        || (this->pieceSlot_ != previousPieceSlot);
 }
 
 template <class TypeTag>
