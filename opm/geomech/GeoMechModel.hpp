@@ -171,9 +171,13 @@ namespace Opm{
             }
             const double growth = comm.max(fm.maxRelativeStepGrowth());
             const double rate_change = comm.max(fm.maxRelativeStepRateChange());
+            const double volume_change = comm.max(fm.maxRelativeStepVolumeChange());
             const int rounds = comm.max(fm.stepGrowthRounds());
+            // a BHP well's rate falls with reservoir pressure alone, so the rate test is opt-in
+            const double calm_rate = prm.template get<double>("solver.postsolve_seq_calm_rate", 0.0);
             const bool calm = growth <= prm.template get<double>("solver.postsolve_seq_calm_growth", 0.01)
-                && rate_change <= prm.template get<double>("solver.postsolve_seq_calm_rate", 0.05)
+                && volume_change <= prm.template get<double>("solver.postsolve_seq_calm_volume", 0.05)
+                && (calm_rate <= 0.0 || rate_change <= calm_rate)
                 && rounds <= prm.template get<int>("solver.postsolve_seq_calm_rounds", 2);
             calm_steps_ = calm ? calm_steps_ + 1 : 0;
             const double dt = simulator_.timeStepSize();
@@ -184,8 +188,8 @@ namespace Opm{
                 return_hold_set_ = true;
             }
             if (comm.rank() == 0) {
-                OpmLog::info(fmt::format("Sequential fallback: growth {:.3g}, rate change {:.3g}, rounds {} -> "
-                                         "{} ({}/{} calm steps)", growth, rate_change, rounds,
+                OpmLog::info(fmt::format("Sequential fallback: growth {:.3g}, volume change {:.3g}, rate change {:.3g}, "
+                                         "rounds {} -> {} ({}/{} calm steps)", growth, volume_change, rate_change, rounds,
                                          seq_fallback_ ? "stay sequential" : "back to PostSolve, dt held",
                                          calm_steps_, calm_required_));
             }

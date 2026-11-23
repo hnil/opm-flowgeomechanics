@@ -316,11 +316,15 @@ namespace Opm
                 const auto& fm = geomech.fractureModel();
                 const bool capped = comm.max(fm.anyLastGrowthCapped() ? 1 : 0) > 0;
                 const double growth = comm.max(fm.maxRelativeStepGrowth());
-                const double limit = prm.get<double>("solver.postsolve_seq_growth", 0.1);
-                if (fracture_bad || capped || growth > limit) {
+                const double volume_change = comm.max(fm.maxRelativeStepVolumeChange());
+                const bool grew = growth > prm.get<double>("solver.postsolve_seq_growth", 0.1);
+                // closing changes the volume, not the area
+                const bool volume_jump = volume_change > prm.get<double>("solver.postsolve_seq_volume", 0.3);
+                if (fracture_bad || capped || grew || volume_jump) {
                     geomech.requestSeqFallback(fracture_bad ? std::string("fracture solve unconverged")
                                                : capped ? std::string("growth capped")
-                                                        : fmt::format("area growth {:.3g}", growth));
+                                               : grew   ? fmt::format("area growth {:.3g}", growth)
+                                                        : fmt::format("volume change {:.3g}", volume_change));
                     OPM_THROW_NOLOG(NumericalProblem, "PostSolve: retrying the step sequentially");
                 }
             }

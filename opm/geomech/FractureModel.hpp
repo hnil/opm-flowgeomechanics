@@ -149,6 +149,7 @@ public:
     int stepGrowthRounds() const { return step_growth_rounds_; }
     double maxLastFrontScore() const;
     double maxRelativeStepRateChange() const;
+    double maxRelativeStepVolumeChange() const;
     void setMethodDtCap(double cap) { method_dt_cap_ = cap; }
     double methodDtCap() const { return method_dt_cap_; }
     void writeIterationSnapshots(int step, int round, const std::string& tag) const;

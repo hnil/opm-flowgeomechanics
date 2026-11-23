@@ -550,6 +550,8 @@ public:
     bool lastGrowthCapped() const { return last_growth_capped_; }
     // |well rate - rate at the step checkpoint| / |rate at the checkpoint|; 0 before a checkpoint.
     double relativeStepRateChange() const;
+    // |volume / volume at the step checkpoint - 1|; 0 before a checkpoint.
+    double relativeStepVolumeChange() const;
     // Onset dt-hold: true while the fracture is still an unopened seed and the
     // perf pressure is rising (solver.onset_dt_limit > 0 arms it).
     bool onsetHoldActive() const;

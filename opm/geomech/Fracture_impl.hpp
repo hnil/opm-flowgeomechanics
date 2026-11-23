@@ -224,6 +224,13 @@ Fracture::relativeStepRateChange() const
     return std::abs(well_rate_ - rate_step_start_) / std::abs(rate_step_start_);
 }
 
+inline double
+Fracture::relativeStepVolumeChange() const
+{
+    if (!active_ || volume_step_start_ <= 0.0) return 0.0;
+    return std::abs(calculateFractureProperties().volume / volume_step_start_ - 1.0);
+}
+
 inline int
 Fracture::numWellEquations() const
 {
