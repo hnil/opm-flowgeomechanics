@@ -437,6 +437,7 @@ public:
 
     //! Area of each fracture cell.
     std::vector<double> cellAreas() const;
+    const FractureMesh& cellMesh() const { return mesh_; }
     //! Indices of the cells contact currently holds shut; empty before the first
     //! solve. Used by the fracture <-> mechanics coupling blocks for their mask.
     const std::vector<int>& closedCells() const { return closed_cells_; }

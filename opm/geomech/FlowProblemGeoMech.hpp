@@ -288,6 +288,20 @@ namespace Opm{
                 }
             });
 
+            const auto flowGrid = prm.get<std::string>("solver.embedded_flow_grid", "triangles");
+            if (flowGrid == "reservoir_cells") {
+                // the pieces have no prolongation to the triangles' pressure unknowns yet
+                if (prm.get<bool>("solver.pressure_from_flow", false)
+                    || prm.get<bool>("solver.well_joint_solve", false)) {
+                    OPM_THROW(std::invalid_argument, "solver.embedded_flow_grid=reservoir_cells "
+                              "needs pressure_from_flow=false and well_joint_solve=false");
+                }
+                fractureAuxCells_->setReservoirCellPieces(
+                    true, prm.get<double>("solver.embedded_min_piece_pv_fraction", 0.0));
+            } else if (flowGrid != "triangles") {
+                OPM_THROW(std::invalid_argument,
+                          "solver.embedded_flow_grid must be triangles or reservoir_cells, not " + flowGrid);
+            }
             fractureAuxCells_->setRemapState(prm.get<bool>("solver.embedded_remap_state", false));
             fractureAuxCells_->setRemapInventory(prm.get<bool>("solver.embedded_remap_inventory", false));
             fractureAuxCells_->setNewbornOwnPressure(

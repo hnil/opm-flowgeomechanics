@@ -35,8 +35,10 @@
 #include <limits>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -356,6 +358,14 @@ public:
     std::vector<int> cellDofs(std::size_t fractureIdx) const
     {
         std::vector<int> dofs;
+        if (this->pieceMode_) {
+            if (fractureIdx < this->pieceSlot_.size()) {
+                for (const int slot : this->pieceSlot_[fractureIdx]) {
+                    dofs.push_back((slot >= 0) ? static_cast<int>(this->localToGlobalDof(slot)) : -1);
+                }
+            }
+            return dofs;
+        }
         for (unsigned slot = 0; slot < this->slotOf_.size() && slot < this->capacity_; ++slot) {
             const auto [fidx, cell] = this->slotOf_[slot];
             if (fidx != fractureIdx) {
@@ -377,6 +387,19 @@ public:
     {
         std::vector<Scalar> p;
         const auto& model = this->simulator_.model();
+        if (this->pieceMode_) {
+            if (fractureIdx < this->pieceSlot_.size()) {
+                for (const int slot : this->pieceSlot_[fractureIdx]) {
+                    p.push_back(std::numeric_limits<Scalar>::quiet_NaN());
+                    if (slot >= 0) {
+                        const auto dof = static_cast<unsigned>(this->localToGlobalDof(slot));
+                        p.back() = getValue(model.intensiveQuantities(dof, 0).fluidState()
+                                                .pressure(this->phase_[slot]));
+                    }
+                }
+            }
+            return p;
+        }
         // one entry per fracture cell, bound or not, so the caller can tell a
         // cell without a flow DOF (NaN) from a layout that no longer matches
         for (unsigned slot = 0; slot < this->slotOf_.size() && slot < this->capacity_; ++slot) {
@@ -489,6 +512,24 @@ public:
         }
         in.volume_prev.resize(nc, 0.0);
         const auto& model = this->simulator_.model();
+        if (this->pieceMode_ && fractureIdx < this->pieceSlot_.size()
+            && this->pieceSlot_[fractureIdx].size() == nc) {
+            // piece volume shared out by area
+            const auto& ps = this->pieceSlot_[fractureIdx];
+            std::map<int, Scalar> pieceArea;
+            for (std::size_t c = 0; c < nc; ++c) {
+                pieceArea[ps[c]] += in.area[c];
+            }
+            for (std::size_t c = 0; c < nc; ++c) {
+                if (ps[c] < 0 || !(pieceArea[ps[c]] > 0)) {
+                    continue;
+                }
+                const auto dof = static_cast<unsigned>(this->localToGlobalDof(ps[c]));
+                in.volume_prev[c] = this->bulkVolume_[ps[c]] * in.area[c] / pieceArea[ps[c]];
+                in.density[c] = getValue(model.intensiveQuantities(dof, 0)
+                                         .fluidState().density(this->phase_[ps[c]]));
+            }
+        }
         for (unsigned slot = 0; slot < this->slotOf_.size() && slot < this->capacity_; ++slot) {
             const auto [fidx, cell] = this->slotOf_[slot];
             if ((fidx != fractureIdx) || !this->active_[slot] || (cell >= nc)) {
@@ -543,6 +584,14 @@ public:
             cells = pos->second;
         }
         return cells;
+    }
+
+    //! One aux cell per (fracture, reservoir cell, connected component) instead of per
+    //! triangle; pieces below minPvFraction x median pore volume join a neighbour.
+    void setReservoirCellPieces(const bool on, const Scalar minPvFraction)
+    {
+        this->pieceMode_ = on;
+        this->minPieceFraction_ = minPvFraction;
     }
 
     //! Carry the cells' flow state across a regrid geometrically instead of by slot.
@@ -717,6 +766,18 @@ private:
     std::vector<unsigned> newbornDofs_{}; // see newbornDofs()
     std::vector<std::pair<unsigned, PrimaryVariables>> remappedOld_{}; // see remappedOldStates()
     std::vector<std::pair<unsigned, std::size_t>> boundLayout_{}; // per fracture: first slot, cells
+    // reservoir-cell pieces, see setReservoirCellPieces()
+    struct PieceBinding;
+    std::optional<PieceBinding> buildPieces_(const FractureModel& fractures, bool allowNewSlots) const;
+    bool bindPieces_(const FractureModel& fractures);
+    bool updatePieceValues_(const FractureModel& fractures);
+    void pieceReport_(const FractureModel& fractures, const std::string& where) const;
+    void updateBindChange_();
+    bool pieceMode_{false};
+    Scalar minPieceFraction_{0};
+    std::vector<std::vector<int>> pieceSlot_{}; // per fracture: triangle -> slot, -1 none
+    std::map<std::tuple<std::size_t, int, int>, unsigned> pieceKeySlot_{}; // (fracture, reservoir cell, rank) -> slot
+
     bool remapState_{false}; // see setRemapState()
     bool remapInventory_{false}; // see setRemapInventory()
     std::vector<EqVector> slotOldInventory_{}; // see setSlotOldInventory()
