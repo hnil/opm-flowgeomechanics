@@ -119,6 +119,76 @@ namespace Opm{
             }
             this->endTimeStepSolve_();
             this->updateMethodDtCap_();
+            this->updateSeqFallback_();
+        }
+
+        //! solver.postsolve_seq_fallback: PostSolve runs the step as SeqMechFrac while this is set.
+        bool seqFallbackActive() const { return seq_fallback_; }
+
+        //! Called on every rank with the same (reduced) decision; the caller then rejects the step.
+        void requestSeqFallback(const std::string& reason)
+        {
+            const auto& prm = simulator_.problem().getGeoMechParam();
+            if (calm_required_ < 0) {
+                calm_required_ = prm.template get<int>("solver.postsolve_seq_calm_steps", 3);
+            }
+            // relapse soon after returning: require a longer calm spell next time
+            if (!seq_fallback_ && postsolve_steps_since_return_ < calm_required_) {
+                calm_required_ = std::min(2 * calm_required_,
+                                          prm.template get<int>("solver.postsolve_seq_max_calm_steps", 48));
+            }
+            seq_fallback_ = true;
+            calm_steps_ = 0;
+            ++seq_fallbacks_;
+            if (simulator_.gridView().comm().rank() == 0) {
+                OpmLog::info(fmt::format("PostSolve -> sequential ({}); retrying the step, return after {} calm steps",
+                                         reason, calm_required_));
+            }
+        }
+
+        //! Sequential steps count as calm when the step grew and changed the well rate little;
+        //! the first PostSolve step after returning may not lengthen dt.
+        void updateSeqFallback_()
+        {
+            const auto& prm = simulator_.problem().getGeoMechParam();
+            if (!prm.template get<bool>("solver.postsolve_seq_fallback", false)
+                || !this->fractureModelActive()) {
+                return;
+            }
+            auto& fm = this->fractureModel();
+            const auto& comm = simulator_.gridView().comm();
+            const double big = std::numeric_limits<double>::max();
+            const bool controller = prm.template get<bool>("fractureparam.solver.method_dt_controller", false);
+            if (return_hold_set_ && !controller) {
+                fm.setMethodDtCap(big);
+            }
+            return_hold_set_ = false;
+            if (!seq_fallback_) {
+                if (postsolve_steps_since_return_ < std::numeric_limits<int>::max()) {
+                    ++postsolve_steps_since_return_;
+                }
+                return;
+            }
+            const double growth = comm.max(fm.maxRelativeStepGrowth());
+            const double rate_change = comm.max(fm.maxRelativeStepRateChange());
+            const int rounds = comm.max(fm.stepGrowthRounds());
+            const bool calm = growth <= prm.template get<double>("solver.postsolve_seq_calm_growth", 0.01)
+                && rate_change <= prm.template get<double>("solver.postsolve_seq_calm_rate", 0.05)
+                && rounds <= prm.template get<int>("solver.postsolve_seq_calm_rounds", 2);
+            calm_steps_ = calm ? calm_steps_ + 1 : 0;
+            const double dt = simulator_.timeStepSize();
+            if (calm_steps_ >= calm_required_) {
+                seq_fallback_ = false;
+                postsolve_steps_since_return_ = 0;
+                fm.setMethodDtCap(std::min(controller ? fm.methodDtCap() : big, dt));
+                return_hold_set_ = true;
+            }
+            if (comm.rank() == 0) {
+                OpmLog::info(fmt::format("Sequential fallback: growth {:.3g}, rate change {:.3g}, rounds {} -> "
+                                         "{} ({}/{} calm steps)", growth, rate_change, rounds,
+                                         seq_fallback_ ? "stay sequential" : "back to PostSolve, dt held",
+                                         calm_steps_, calm_required_));
+            }
         }
 
         //! Opt-in fractureparam.solver.method_dt_controller: caps the next step by the growth work
@@ -135,7 +205,8 @@ namespace Opm{
             };
             auto& fm = this->fractureModel();
             const auto& comm = simulator_.gridView().comm();
-            const std::string method = prm.template get<std::string>("solver.method");
+            const std::string method = seq_fallback_ ? std::string("SeqMechFrac")
+                                                     : prm.template get<std::string>("solver.method");
             const double big = std::numeric_limits<double>::max();
             double fac = big;
             double signal = 0.0;
@@ -1096,6 +1167,9 @@ namespace Opm{
             report_count("Overall Mechanical Solves:", num_mech_solves_);
             report_count("Overall Mech Lin Iters:", total_mech_linear_iterations_);
             report_count("Mech Solves Unconverged:", num_mech_unconverged_);
+            if (seq_fallbacks_ > 0) {
+                report_count("PostSolve -> sequential:", seq_fallbacks_);
+            }
 
             if (simulator_.problem().hasFractures()) {
                 const auto total_stats = fracHost_.fractureModelPtr() ? fracHost_.fractureModelPtr()->totalSolveStats() : FractureSolveStats{};
@@ -1124,6 +1198,12 @@ namespace Opm{
         int num_mech_solves_{0};
         int num_mech_unconverged_{0};
         bool solved_in_step_{false};
+        bool seq_fallback_{false};
+        bool return_hold_set_{false};
+        int calm_steps_{0};
+        int calm_required_{-1};
+        int postsolve_steps_since_return_{std::numeric_limits<int>::max()};
+        int seq_fallbacks_{0};
         int total_mech_linear_iterations_{0};
         bool write_system_{false};
         std::optional<MechOptions> mechOptions_;

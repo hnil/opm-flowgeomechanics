@@ -546,6 +546,8 @@ public:
     void markBurstStep() { burst_step_ = true; }
     // Largest K1/K1c on the front the last solve left (vetoed cells score -1).
     double lastFrontScore() const { return last_front_score_; }
+    // The last solve stopped on the area or volume cap with the front still above criterion.
+    bool lastGrowthCapped() const { return last_growth_capped_; }
     // |well rate - rate at the step checkpoint| / |rate at the checkpoint|; 0 before a checkpoint.
     double relativeStepRateChange() const;
     // Onset dt-hold: true while the fracture is still an unopened seed and the

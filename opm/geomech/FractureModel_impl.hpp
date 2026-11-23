@@ -439,6 +439,16 @@ namespace Opm {
         return g;
     }
 
+    inline bool
+    FractureModel::anyLastGrowthCapped() const
+    {
+        for (size_t i = 0; i < wells_.size(); ++i)
+            for (const auto& fracture : well_fractures_[i])
+                if (fracture.isActive() && fracture.lastGrowthCapped())
+                    return true;
+        return false;
+    }
+
     inline double
     FractureModel::maxLastFrontScore() const
     {

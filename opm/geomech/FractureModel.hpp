@@ -140,6 +140,8 @@ public:
     bool growthSettled(double rel_tol) const;
     //! largest relative area growth since the step checkpoint; not MPI-reduced
     double maxRelativeStepGrowth() const;
+    //! any active fracture's last solve stopped on its growth cap; not MPI-reduced
+    bool anyLastGrowthCapped() const;
     void markBurstStep();
     // Method-aware dt controller (fractureparam.solver.method_dt_controller), see
     // GeoMechModel::updateMethodDtCap_. Getters are not MPI-reduced.

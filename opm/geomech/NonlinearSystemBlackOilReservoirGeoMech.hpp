@@ -275,11 +275,16 @@ namespace Opm
                 const PropertyTree& prm = this->simulator_.problem().getGeoMechParam();
                 this->wellLocalPreSolve(timer);
                 std::string method = prm.get<std::string>("solver.method");
-                if (method == "PostSolve") {
+                const bool seq_fallback = prm.get<bool>("solver.postsolve_seq_fallback", false)
+                    && !this->simulator_.problem().fractureFlowIsEmbedded();
+                if (method == "PostSolve" && seq_fallback
+                    && this->simulator_.problem().geoMechModel().seqFallbackActive()) {
+                    report = this->nonlinearIterationSeqMechFrac(timer, nonlinear_solver);
+                } else if (method == "PostSolve") {
                     report = Parent::nonlinearIteration(timer, nonlinear_solver);
                     // embedded fractures are bound to the flow problem: keep their end-of-step solve
                     if (report.converged && this->simulator_.vanguard().eclState().runspec().mech()
-                        && prm.get<bool>("solver.unconverged_fracture_dt_cut", true)
+                        && (seq_fallback || prm.get<bool>("solver.unconverged_fracture_dt_cut", true))
                         && !this->simulator_.problem().fractureFlowIsEmbedded()) {
                         this->postSolveInStep_(timer, prm);
                     }
@@ -302,9 +307,23 @@ namespace Opm
         //! solver.area_growth_guard_min_dt; after that the step is accepted as before.
         void postSolveInStep_(const SimulatorTimerInterface& timer, const PropertyTree& prm)
         {
-            const auto result = this->simulator_.problem().geoMechModel().solveGeoMechAndFractureInStep();
+            auto& geomech = this->simulator_.problem().geoMechModel();
+            const auto result = geomech.solveGeoMechAndFractureInStep();
             const auto& comm = this->simulator_.vanguard().grid().comm();
             const bool fracture_bad = comm.max(result.fracture_converged ? 0 : 1) > 0;
+            if (prm.get<bool>("solver.postsolve_seq_fallback", false) && geomech.fractureModelActive()) {
+                // growth that hit the cap or exceeded the limit ran on a pressure the flow has not seen
+                const auto& fm = geomech.fractureModel();
+                const bool capped = comm.max(fm.anyLastGrowthCapped() ? 1 : 0) > 0;
+                const double growth = comm.max(fm.maxRelativeStepGrowth());
+                const double limit = prm.get<double>("solver.postsolve_seq_growth", 0.1);
+                if (fracture_bad || capped || growth > limit) {
+                    geomech.requestSeqFallback(fracture_bad ? std::string("fracture solve unconverged")
+                                               : capped ? std::string("growth capped")
+                                                        : fmt::format("area growth {:.3g}", growth));
+                    OPM_THROW_NOLOG(NumericalProblem, "PostSolve: retrying the step sequentially");
+                }
+            }
             const bool mech_bad = prm.get<bool>("solver.unconverged_mech_dt_cut", false)
                 && comm.max(result.mech_converged ? 0 : 1) > 0;
             if (!fracture_bad && !mech_bad) {
