@@ -830,13 +830,23 @@ void Fracture::solve(const external::cvf::ref<external::cvf::BoundingBoxTree>& c
         }
         const int max_iter_on_same_level = prm_.get<int>("solver.max_iter_on_same_level");
         const auto initial_mesh= *trimesh_;
+        std::function<bool(const RegularTrimesh&, int)> may_coarsen;
+        if (opt.coarsenWidthRatio > 0.0) {
+            may_coarsen = [this, &opt](const RegularTrimesh& m, const int level) {
+                const bool ok = coarseningKeepsWidths_(m, level, opt);
+                if (!ok) {
+                    OpmLog::debug(fmt::format("Width ratio: no coarsening from level {}", level));
+                }
+                return ok;
+            };
+        }
         auto [mesh, cur_level] =
             expand_to_criterion(*trimesh_, score_function, threshold,
                                 fixed_cells,
                                 target_cellcount,
                                 cellcount_threshold,
                                 max_iter_on_same_level, stop_criterion,
-                                opt.majorityCoarsen);
+                                opt.majorityCoarsen, may_coarsen);
 
 
 

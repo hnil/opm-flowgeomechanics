@@ -51,6 +51,8 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <limits>
+#include <map>
 #include <array>
 #include <cmath>
 #include <iostream>
@@ -1899,6 +1901,8 @@ Fracture::PropagationOptions::read(const PropertyTree& prm)
     o.conservativeCake = (cake_remap == "conservative");
     o.majorityCoarsen = prm.get<bool>("solver.coarsen_majority", false);
     o.levelConsistent = prm.get<bool>("solver.expand_level_consistent", false);
+    o.coarsenWidthRatio = prm.get<double>("solver.coarsen_width_ratio", 0.0);
+    o.coarsenWidthRatioFraction = prm.get<double>("solver.coarsen_width_ratio_fraction", 0.0);
     o.conservativeCake = o.conservativeCake || o.majorityCoarsen;
     o.forceLimit = prm.get<double>("solver.force_limit", 0.0);
     o.conservative = prm.get<bool>("solver.conservative_propagation", false);
@@ -3455,6 +3459,45 @@ Fracture::initPressureMatrix()
     }
     matrix.compress();
 }
+// False when coarsening `mesh` (at `level`) would merge solved cells whose widths differ by more
+// than coarsenWidthRatio, in more than coarsenWidthRatioFraction of the new parents.
+bool
+Fracture::coarseningKeepsWidths_(const RegularTrimesh& mesh,
+                                 const int level,
+                                 const PropagationOptions& opt) const
+{
+    assert(fracture_width_.size() == grid_mesh_map_.size());
+    std::map<CellRef, std::pair<double, int>> sum; // solved width per cell at `level`
+    for (std::size_t i = 0; i < grid_mesh_map_.size(); ++i) {
+        if (grid_mesh_map_[i].size() != 1 || level < grid_mesh_level_) {
+            continue; // smoothing triangle, or solved on a coarser level
+        }
+        auto& s = sum[RegularTrimesh::fine_to_coarse(grid_mesh_map_[i][0], level - grid_mesh_level_)];
+        s.first += fracture_width_[i][0];
+        ++s.second;
+    }
+    int parents = 0;
+    int mixed = 0;
+    for (const auto& p : mesh.coarsen(true, opt.majorityCoarsen).cellIndices()) {
+        double lo = std::numeric_limits<double>::max();
+        double hi = 0.0;
+        for (const auto& c : RegularTrimesh::coarse_to_fine(p, 1)) {
+            const auto it = sum.find(c);
+            if (it == sum.end()) {
+                continue;
+            }
+            const double w = std::max(it->second.first / it->second.second, min_width_);
+            lo = std::min(lo, w);
+            hi = std::max(hi, w);
+        }
+        if (hi > 0.0) {
+            ++parents;
+            mixed += hi > opt.coarsenWidthRatio * lo;
+        }
+    }
+    return mixed <= opt.coarsenWidthRatioFraction * parents;
+}
+
 bool
 Fracture::removeNewZeroWithCells(RegularTrimesh& mesh,
                                  int cur_level,

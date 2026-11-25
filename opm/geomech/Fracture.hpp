@@ -645,6 +645,8 @@ private:
        bool conservativeCake{false};
        bool majorityCoarsen{false}; // width remapped by volume
        bool levelConsistent{false}; // expansion ends on the last solved grid and level
+       double coarsenWidthRatio{0.0}; // 0: level coarsening ignores widths
+       double coarsenWidthRatioFraction{0.0}; // share of parents allowed above the ratio
        double forceLimit{0.0};
        bool conservative{false};
        bool convergedCellsOnly{false};
@@ -718,6 +720,7 @@ private:
                               const PropagationOptions& opt) const;
    void vetoClosedFront_(std::vector<double>& score, const std::vector<int>& front) const;
    bool removeNewZeroWithCells(RegularTrimesh& mesh,int cur_level,const RegularTrimesh& original_mesh) const;
+   bool coarseningKeepsWidths_(const RegularTrimesh& mesh, int level, const PropagationOptions& opt) const;
    bool suppress_propagation_ = false;
    void composeFlowStateDonor(const std::vector<std::vector<CellRef>>& map1,
                               const std::vector<std::vector<CellRef>>& map2,

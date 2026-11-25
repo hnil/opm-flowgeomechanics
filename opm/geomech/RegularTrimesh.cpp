@@ -1526,7 +1526,8 @@ expand_to_criterion(const RegularTrimesh& mesh, // remember that this is changed
                     const int cellcount_threshold,
                     const int max_iter,
                     function<bool()> stop_criterion,
-                    const bool majority_coarsen
+                    const bool majority_coarsen,
+                    function<bool(const RegularTrimesh&, int)> may_coarsen
                  )
 {
     OPM_TIMEFUNCTION();
@@ -1554,7 +1555,11 @@ expand_to_criterion(const RegularTrimesh& mesh, // remember that this is changed
         }
     };
 
-    while (working_mesh.numCells() > cellcount_threshold) {
+    const auto coarsen_ok = [&may_coarsen](const RegularTrimesh& m, const int level) {
+        return !may_coarsen || may_coarsen(m, level);
+    };
+
+    while (working_mesh.numCells() > cellcount_threshold && coarsen_ok(working_mesh, cur_level)) {
         last_meshes.push_back(working_mesh);
         working_mesh = working_mesh.coarsen(true, majority_coarsen);
         working_mesh.setCellFlags(fixed_on_level(cur_level), 1); // set fixed cells at this level
@@ -1602,7 +1607,8 @@ expand_to_criterion(const RegularTrimesh& mesh, // remember that this is changed
             roof = cur_level--;
             OpmLog::debug(fmt::format("** -------- Refining to level -------- {}", cur_level));
             iter_count = 0;
-        } else if (iter_count >= max_iter && cur_level < roof - 1) {
+        } else if (iter_count >= max_iter && cur_level < roof - 1
+                   && coarsen_ok(working_mesh, cur_level)) {
             // expansion is going too slowly, move to coarser level
             last_meshes.push_back(working_mesh);
 

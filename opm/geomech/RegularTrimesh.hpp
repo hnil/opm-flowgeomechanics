@@ -326,6 +326,7 @@ expand_to_criterion(const RegularTrimesh& mesh,
                     const int cellcount_threshold, // target number of cells in initial mesh to expand (start level will be determined by this)
         const int max_iteration_on_coarse_level,
         std::function<bool()> stop_criterion = []() { return false; },
-        const bool majority_coarsen = false
+        const bool majority_coarsen = false,
+        std::function<bool(const RegularTrimesh&, int level)> may_coarsen = {}
         );
 } // namespace Opm
