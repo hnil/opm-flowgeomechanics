@@ -2908,10 +2908,10 @@ void Fracture::rebuildGridForLoad(const std::vector<std::vector<CellRef>>& saved
 }
 
 // closed_cells_ and the toggle/FB arrays are indexed by the old grid; with
-// contact_memory_on_regrid=reset they are dropped at once instead of read by position.
+// contact_memory_on_regrid=reset (default) they are dropped at once instead of read by position.
 void Fracture::clearContactMemoryOnRegrid_()
 {
-    const auto mode = prm_.get<std::string>("solver.contact_memory_on_regrid", "positional");
+    const auto mode = prm_.get<std::string>("solver.contact_memory_on_regrid", "reset");
     if (mode != "positional" && mode != "reset") {
         OPM_THROW(std::runtime_error, "Unknown contact_memory_on_regrid: " + mode);
     }

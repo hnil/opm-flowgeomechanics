@@ -93,6 +93,7 @@ configs) is **dead**. It now lives under `fractureparam.solver` in the final con
 | key | default | meaning |
 |---|---|---|
 | `closed_cell_policy` | `sticky` | `sticky` (hysteresis: stay closed unless reopen test passes) · `fischer_burmeister` (smooth complementarity rows, no binary set; experimental). Contact force is rhs − A·w − I·p. |
+| `contact_memory_on_regrid` | `reset` | On a fracture-grid change: `reset` drops the closed-cell set and the FB/toggle memory (they are indexed by cell); `positional` keeps them by old index (the behaviour before 2026-11-26). |
 | `close_force_tolerance` | 0.0 | compressive force above which an open cell closes |
 | `reopen_force_tolerance` | =close_tol | (sticky) opening force below which a closed cell may reopen |
 
