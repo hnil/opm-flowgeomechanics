@@ -296,7 +296,7 @@ FractureAuxCells<TypeTag>::bind(const FractureModel& fractures)
         for (const auto& wellFractures : fractures.wellFractures()) {
             for (const auto& fracture : wellFractures) {
                 const bool known = fIdx < this->boundLayout_.size();
-                OpmLog::info(fmt::format("REMAPDIAG fracture {} remapped={} donor={} cells={} known={}",
+                OpmLog::debug(fmt::format("REMAPDIAG fracture {} remapped={} donor={} cells={} known={}",
                     fIdx, fracture.flowStateRemapped(), fracture.flowStateDonor().size(),
                     newLayout[fIdx].second, known));
                 if (known && fracture.flowStateRemapped()
@@ -325,7 +325,7 @@ FractureAuxCells<TypeTag>::bind(const FractureModel& fractures)
                 ++fIdx;
             }
         }
-        OpmLog::info(fmt::format("REMAPDIAG copied {} cell states; skipped inactive {} nodonor {} range {} wasinactive {}", remapDiagCount, skipInactive, skipNoDonor, skipRange, skipWasInactive));
+        OpmLog::debug(fmt::format("REMAPDIAG copied {} cell states; skipped inactive {} nodonor {} range {} wasinactive {}", remapDiagCount, skipInactive, skipNoDonor, skipRange, skipWasInactive));
     }
     this->boundLayout_ = newLayout;
 
