@@ -115,6 +115,9 @@ namespace Opm{
         int embeddedSatnum_ = 0;
         int embeddedCellDump_ = 0; // solver.embedded_cell_dump: worst-N aux cells per report
         bool embeddedInventoryLog_ = false; // solver.embedded_inventory_log
+        // Per aux DOF (index - numGridDof): donor inventory a remap could not express in
+        // the cell's start-of-step state; added as a source over the step, cleared at its end.
+        std::vector<GetPropType<TypeTag, Properties::EqVector>> embeddedInventoryExtra_{};
         mutable int embeddedSatProxyCell_ = -1;
         std::vector<std::size_t> lastSeenFractureLayout_ {}; // see bindFractureAuxCells
         bool embeddedLeakoffReport_ = false;
@@ -277,6 +280,7 @@ namespace Opm{
             });
 
             fractureAuxCells_->setRemapState(prm.get<bool>("solver.embedded_remap_state", false));
+            fractureAuxCells_->setRemapInventory(prm.get<bool>("solver.embedded_remap_inventory", false));
             fractureAuxCells_->setNewbornOwnPressure(
                 prm.get<bool>("solver.embedded_newborn_own_pressure", true));
             fractureAuxCells_->setLeakoffTotalMobility(
@@ -420,6 +424,9 @@ namespace Opm{
             const auto inventoryBefore = embeddedInventoryLog_
                 ? this->embeddedOldInventory_(/*remappedFromCurrent=*/false)
                 : std::vector<std::array<Scalar, 2>>{};
+            if (fractureAuxCells_->remapInventory()) {
+                fractureAuxCells_->setSlotOldInventory(this->embeddedSlotOldInventory_());
+            }
             const bool topologyChanged = fractureAuxCells_->bind(fractureModel);
             if (fractureAuxCells_->layoutMatches(fractureModel)) {
                 for (auto& wellFractures : fractureModel.wellFractures()) {
@@ -453,6 +460,9 @@ namespace Opm{
             // intensive quantities so the first linearization sees that state
             this->model().updateAuxiliaryIntQuants(/*timeIdx=*/0);
             this->model().updateAuxiliaryIntQuants(/*timeIdx=*/1);
+            if (topologyChanged && fractureAuxCells_->remapInventory()) {
+                this->updateEmbeddedInventoryExtra_();
+            }
             if (embeddedInventoryLog_ && topologyChanged) {
                 this->logEmbeddedInventory_(inventoryBefore);
             }
@@ -470,6 +480,59 @@ namespace Opm{
                 fractureAuxCells_->cellDump(this->geoMechModel().fractureModel(), "after-bind", embeddedCellDump_);
             }
             this->checkFractureCouplingIfRequested_();
+        }
+
+        // Start-of-step inventory per bound slot: storage(old state) * V_old + carried extra.
+        std::vector<GetPropType<TypeTag, Properties::EqVector>> embeddedSlotOldInventory_() const
+        {
+            using LocalResidual = GetPropType<TypeTag, Properties::LocalResidual>;
+            using EqVector = GetPropType<TypeTag, Properties::EqVector>;
+            const auto& model = this->model();
+            const auto firstAux = model.numGridDof();
+            std::vector<EqVector> inventory;
+            for (const auto& [first, cells] : fractureAuxCells_->boundLayout()) {
+                for (std::size_t c = 0; c < cells; ++c) {
+                    const auto slot = static_cast<unsigned>(first + c);
+                    if (inventory.size() <= slot) {
+                        inventory.resize(slot + 1, EqVector(0.0));
+                    }
+                    if (!fractureAuxCells_->isActive(slot)) {
+                        continue;
+                    }
+                    const auto dof = static_cast<unsigned>(fractureAuxCells_->localToGlobalDof(slot));
+                    EqVector storage;
+                    LocalResidual::template computeStorage<Scalar>(storage, model.intensiveQuantities(dof, 1));
+                    storage *= model.dofTotalVolumeOld(dof);
+                    if (dof - firstAux < embeddedInventoryExtra_.size()) {
+                        storage += embeddedInventoryExtra_[dof - firstAux];
+                    }
+                    inventory[slot] = storage;
+                }
+            }
+            return inventory;
+        }
+
+        // After a remapping bind: the part of each remapped cell's donor inventory that
+        // its start-of-step state does not hold. Other cells keep theirs by DOF, as their
+        // start-of-step state is kept by DOF; newborn cells start with none.
+        void updateEmbeddedInventoryExtra_()
+        {
+            using LocalResidual = GetPropType<TypeTag, Properties::LocalResidual>;
+            using EqVector = GetPropType<TypeTag, Properties::EqVector>;
+            const auto& model = this->model();
+            const auto firstAux = model.numGridDof();
+            embeddedInventoryExtra_.resize(model.numTotalDof() - firstAux, EqVector(0.0));
+            for (const auto dof : fractureAuxCells_->newbornDofs()) {
+                embeddedInventoryExtra_[dof - firstAux] = 0.0;
+            }
+            for (const auto& [dof, target] : fractureAuxCells_->remappedInventory()) {
+                EqVector storage;
+                LocalResidual::template computeStorage<Scalar>(storage, model.intensiveQuantities(dof, 1));
+                storage *= model.dofTotalVolumeOld(dof);
+                auto extra = target;
+                extra -= storage;
+                embeddedInventoryExtra_[dof - firstAux] = extra;
+            }
         }
 
         // Start-of-step water and energy per fracture: storage(old state) * V_old. With
@@ -499,9 +562,14 @@ namespace Opm{
                     LocalResidual::template computeStorage<Scalar>
                         (storage, model.intensiveQuantities(dof, fromCurrent ? 0 : 1));
                     const Scalar volume = model.dofTotalVolumeOld(dof);
-                    sum[0] += storage[waterEq] * volume;
+                    storage *= volume;
+                    const auto aux = dof - model.numGridDof();
+                    if (!fromCurrent && aux < embeddedInventoryExtra_.size()) {
+                        storage += embeddedInventoryExtra_[aux];
+                    }
+                    sum[0] += storage[waterEq];
                     if constexpr (getPropValue<TypeTag, Properties::EnableEnergy>()) {
-                        sum[1] += storage[Indices::contiEnergyEqIdx] * volume;
+                        sum[1] += storage[Indices::contiEnergyEqIdx];
                     }
                 }
                 inventory.push_back(sum);
@@ -522,6 +590,32 @@ namespace Opm{
                                          b[0], after[f][0], ifCurrent[f][0],
                                          b[1], after[f][1], ifCurrent[f][1]));
             }
+            if (!fractureAuxCells_->remapInventory()) {
+                return;
+            }
+            // Old inventory of cells new to the layout (not remapped): "after" minus this is the carried part.
+            using LocalResidual = GetPropType<TypeTag, Properties::LocalResidual>;
+            using EqVector = GetPropType<TypeTag, Properties::EqVector>;
+            using Indices = GetPropType<TypeTag, Properties::Indices>;
+            const unsigned waterEq = Indices::conti0EqIdx
+                + FluidSystem::canonicalToActiveCompIdx(FluidSystem::waterCompIdx);
+            const auto& remapped = fractureAuxCells_->remappedInventory();
+            std::array<Scalar, 2> fresh {0.0, 0.0};
+            for (const auto dof : fractureAuxCells_->newbornDofs()) {
+                if (std::any_of(remapped.begin(), remapped.end(),
+                                [dof](const auto& r) { return r.first == dof; })) {
+                    continue;
+                }
+                EqVector storage;
+                LocalResidual::template computeStorage<Scalar>(storage, this->model().intensiveQuantities(dof, 1));
+                storage *= this->model().dofTotalVolumeOld(dof);
+                fresh[0] += storage[waterEq];
+                if constexpr (getPropValue<TypeTag, Properties::EnableEnergy>()) {
+                    fresh[1] += storage[Indices::contiEnergyEqIdx];
+                }
+            }
+            OpmLog::info(fmt::format("EMBINV all fractures: new cells (not remapped) water {:.6e} energy {:.6e}",
+                                     fresh[0], fresh[1]));
         }
 
         /*!
@@ -930,6 +1024,33 @@ namespace Opm{
             }
             Parent::timeIntegration();
         }
+        void addToSourceDense(GetPropType<TypeTag, Properties::RateVector>& rate,
+                              unsigned globalDofIdx,
+                              unsigned timeIdx) const override
+        {
+            Parent::addToSourceDense(rate, globalDofIdx, timeIdx);
+            const auto firstAux = this->model().numGridDof();
+            if (globalDofIdx < firstAux || globalDofIdx - firstAux >= embeddedInventoryExtra_.size()) {
+                return;
+            }
+            const Scalar volume = this->model().dofTotalVolume(globalDofIdx);
+            const Scalar dt = this->simulator().timeStepSize();
+            if (volume <= 0.0 || dt <= 0.0) {
+                return;
+            }
+            // storage units per volume and time; the energy source is scaled again by the caller
+            auto extra = embeddedInventoryExtra_[globalDofIdx - firstAux];
+            if constexpr (getPropValue<TypeTag, Properties::EnergyModuleType>()
+                          == EnergyModules::FullyImplicitThermal) {
+                using Indices = GetPropType<TypeTag, Properties::Indices>;
+                extra[Indices::contiEnergyEqIdx]
+                    /= getPropValue<TypeTag, Properties::BlackOilEnergyScalingFactor>();
+            }
+            for (unsigned eq = 0; eq < extra.size(); ++eq) {
+                rate[eq] += extra[eq] / (volume * dt);
+            }
+        }
+
         // The sequential mech/fracture coupling re-solves flow inside a step with
         // the Newton iteration context reset (SetupIterationContextGuard), so the
         // parent's first-iteration storage recycling would rebase the start-of-step
@@ -1056,6 +1177,8 @@ namespace Opm{
         }
 
         void endTimeStep() override{
+            // the converged state now holds the carried inventory
+            std::fill(embeddedInventoryExtra_.begin(), embeddedInventoryExtra_.end(), 0.0);
             // The state the step just converged on is still bound; compare the two
             // representations' view of the leak-off before anything moves.
             if (embeddedLeakoffReport_ && (fractureAuxCells_ != nullptr)

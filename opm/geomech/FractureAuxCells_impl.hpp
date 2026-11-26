@@ -266,23 +266,27 @@ FractureAuxCells<TypeTag>::bind(const FractureModel& fractures)
     auto& solutionOld = this->simulator_.model().solution(/*timeIdx=*/1);
     this->newbornDofs_.clear();
     this->remappedOld_.clear();
+    this->remappedInventory_.clear();
+    const auto initNewborn = [&](const unsigned slot) {
+        const auto p = this->newbornPressureMode_ ? this->newbornPressure_[slot] : Scalar{-1};
+        this->assignStateFromPartner(solution, slot, /*useCurrentState=*/true, p);
+        this->assignStateFromPartner(solutionOld, slot, /*useCurrentState=*/true, p);
+        if constexpr (getPropValue<TypeTag, Properties::EnableEnergy>()) {
+            if (this->newbornTemperature_[slot] > 0) {
+                const auto dof = static_cast<unsigned>(this->localToGlobalDof(slot));
+                solution[dof][Indices::temperatureIdx] = this->newbornTemperature_[slot];
+                solutionOld[dof][Indices::temperatureIdx] = this->newbornTemperature_[slot];
+            }
+        }
+        this->newbornDofs_.push_back(static_cast<unsigned>(this->localToGlobalDof(slot)));
+        // Its old state is its current one, so its old volume is too; otherwise the
+        // storage term would read the birth as a volume change and inject mass.
+        this->simulator_.model().setDofTotalVolumeOld(
+            static_cast<unsigned>(this->localToGlobalDof(slot)), this->bulkVolume_[slot]);
+    };
     for (unsigned slot = 0; slot < nextSlot; ++slot) {
         if (this->active_[slot] && !wasActive[slot]) {
-            const auto p = this->newbornPressureMode_ ? this->newbornPressure_[slot] : Scalar{-1};
-            this->assignStateFromPartner(solution, slot, /*useCurrentState=*/true, p);
-            this->assignStateFromPartner(solutionOld, slot, /*useCurrentState=*/true, p);
-            if constexpr (getPropValue<TypeTag, Properties::EnableEnergy>()) {
-                if (this->newbornTemperature_[slot] > 0) {
-                    const auto dof = static_cast<unsigned>(this->localToGlobalDof(slot));
-                    solution[dof][Indices::temperatureIdx] = this->newbornTemperature_[slot];
-                    solutionOld[dof][Indices::temperatureIdx] = this->newbornTemperature_[slot];
-                }
-            }
-            this->newbornDofs_.push_back(static_cast<unsigned>(this->localToGlobalDof(slot)));
-            // Its old state is its current one, so its old volume is too; otherwise the
-            // storage term would read the birth as a volume change and inject mass.
-            this->simulator_.model().setDofTotalVolumeOld(
-                static_cast<unsigned>(this->localToGlobalDof(slot)), this->bulkVolume_[slot]);
+            initNewborn(slot);
         }
     }
 
@@ -306,7 +310,14 @@ FractureAuxCells<TypeTag>::bind(const FractureModel& fractures)
                     for (std::size_t cell = 0; cell < donor.size(); ++cell) {
                         const auto slot = newLayout[fIdx].first + cell;
                         if (!this->active_[slot]) { ++skipInactive; continue; }
-                        if (donor[cell] < 0) { ++skipNoDonor; continue; }
+                        if (donor[cell] < 0) {
+                            // a reused slot with no geometric predecessor would keep a stranger's state
+                            if (this->remapInventory() && wasActive[slot]) {
+                                initNewborn(static_cast<unsigned>(slot));
+                            }
+                            ++skipNoDonor;
+                            continue;
+                        }
                         if (static_cast<std::size_t>(donor[cell]) >= oldCells) { ++skipRange; continue; }
                         if (!wasActive[oldFirst + donor[cell]]) { ++skipWasInactive; continue; }
                         const auto dof = static_cast<unsigned>(this->localToGlobalDof(slot));
@@ -319,6 +330,50 @@ FractureAuxCells<TypeTag>::bind(const FractureModel& fractures)
                         if (std::find(this->newbornDofs_.begin(), this->newbornDofs_.end(), dof)
                             == this->newbornDofs_.end()) {
                             this->newbornDofs_.push_back(dof);
+                        }
+                    }
+                    const auto& weights = fracture.flowStateWeights();
+                    if (this->remapInventory() && weights.size() == donor.size()) {
+                        const auto firstTarget = this->remappedInventory_.size();
+                        for (std::size_t cell = 0; cell < weights.size(); ++cell) {
+                            const auto slot = newLayout[fIdx].first + cell;
+                            if (!this->active_[slot]) { continue; }
+                            EqVector target(0.0);
+                            bool any = false;
+                            for (const auto& [from, w] : weights[cell]) {
+                                const auto oldSlot = oldFirst + static_cast<std::size_t>(from);
+                                if (from < 0 || static_cast<std::size_t>(from) >= oldCells
+                                    || oldSlot >= this->slotOldInventory_.size() || !wasActive[oldSlot]) {
+                                    continue;
+                                }
+                                for (unsigned eq = 0; eq < target.size(); ++eq) {
+                                    target[eq] += w * this->slotOldInventory_[oldSlot][eq];
+                                }
+                                any = true;
+                            }
+                            if (any) {
+                                this->remappedInventory_.emplace_back(
+                                    static_cast<unsigned>(this->localToGlobalDof(slot)), target);
+                            }
+                        }
+                        // donors the new mesh does not cover (a shrink) spread over the fracture
+                        EqVector donorSum(0.0);
+                        EqVector targetSum(0.0);
+                        for (std::size_t c = 0; c < oldCells; ++c) {
+                            const auto oldSlot = oldFirst + c;
+                            if (wasActive[oldSlot] && oldSlot < this->slotOldInventory_.size()) {
+                                donorSum += this->slotOldInventory_[oldSlot];
+                            }
+                        }
+                        for (auto k = firstTarget; k < this->remappedInventory_.size(); ++k) {
+                            targetSum += this->remappedInventory_[k].second;
+                        }
+                        for (auto k = firstTarget; k < this->remappedInventory_.size(); ++k) {
+                            for (unsigned eq = 0; eq < targetSum.size(); ++eq) {
+                                if (targetSum[eq] != 0.0) {
+                                    this->remappedInventory_[k].second[eq] *= donorSum[eq] / targetSum[eq];
+                                }
+                            }
                         }
                     }
                 }
