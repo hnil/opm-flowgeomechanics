@@ -23,6 +23,7 @@
 #include <opm/material/densead/Evaluation.hpp>
 #include <opm/material/densead/Math.hpp>
 #include <opm/geomech/VemElasticitySolver.hpp>
+#include <opm/geomech/BuiltinMechSolver.hpp>
 
 #include <opm/geomech/FlowGeoMechLinearSolverParameters.hpp>
 #include <opm/geomech/FractureMechHost.hpp>
@@ -518,7 +519,9 @@ namespace Opm{
                 OPM_END_PARALLEL_TRY_CATCH("Mechanics assembly failed: ", simulator_.vanguard().grid().comm());
                 FlowLinearSolverParametersGeoMech p;
                 p.init<TypeTag>();
-                PropertyTree prm = setupPropertyTree(p, true, true);
+                PropertyTree prm = Detail::isBuiltinMechSolverAlias(p.linsolver_)
+                    ? Detail::builtinMechSolver(p.linsolver_, this->mechGrid().comm().size())
+                    : setupPropertyTree(p, true, true);
                 if (p.linear_solver_print_json_definition_) {
                     if(simulator_.gridView().comm().rank() == 0){
                         std::ostringstream os;

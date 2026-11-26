@@ -10,18 +10,18 @@
 Flow is a simulator for fully implicit three-phase black-oil flow, and is part of OPM.
 For more information visit: https://opm-project.org 
 
-Flow Version     =  2026.04-pre (6e04627*)
+Flow Version     =  2026.04-pre (9774398*)
 Machine name     =  Halvors-MacBook-Pro.local (Number of logical cores: 14, Memory size: 24576.00 MB) 
 Operating system =  Darwin arm64 (Kernel: 25.6.0, Darwin Kernel Version 25.6.0: Tue Aug 18 17:48:46 PDT 2026; root:xnu-12377.161.15.700.19~2/RELEASE_ARM64_T6041 )
-Build time       =  2026-11-12 at 21:51:07 hrs
+Build time       =  2026-11-26 at 10:26:25 hrs
 User             =  root
-Simulation started on 12-11-2026 at 21:52:28 hrs
+Simulation started on 26-11-2026 at 10:27:42 hrs
 Using 1 MPI processes with 2 OMP threads on each 
 Parameters used by Flow:
 # [known parameters which were specified at run-time]
-EclDeckFileName="/Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC" # default: ""
-FractureParamFile="/Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/fracture_simple_frac_postsolve_legacy_full.json" # default: "notafile"
-OutputDir="/Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/build/opm-flowgeomechanics/tests/results/REGTEST_geomech_frac" # default: ""
+EclDeckFileName="/Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC" # default: ""
+FractureParamFile="/Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/fracture_simple_frac_postsolve_legacy_full.json" # default: "notafile"
+OutputDir="/Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/build/opm-flowgeomechanics/tests/results/REGTEST_geomech_frac" # default: ""
 # [parameters which were specified at compile-time]
 AcceleratorMode="none"
 ActionParsingStrictness="normal"
@@ -82,9 +82,12 @@ ExternalPartition=""
 FluxBoundaryInterpolate="1"
 FluxBoundaryMinIntervalBetweenSamples="1"
 FluxBoundaryReportStepsOnly="0"
+FluxFprAsFprflux="0"
+FluxReplayActions="1"
 FluxSummaryMinIntervalBetweenSamples="1"
 ForceDisableFluidInPlaceOutput="0"
 ForceDisableResvFluidInPlaceOutput="0"
+FracturePartitionStop="1"
 FullTimeStepInitially="0"
 GpuAwareMpi="0"
 GpuDeviceId="0"
@@ -107,7 +110,7 @@ LinearSolver="cprw"
 LinearSolverAccelerator="cpu"
 LinearSolverIgnoreConvergenceFailure="0"
 LinearSolverMaxIter="200"
-LinearSolverMech="ilu0"
+LinearSolverMech="mech_lines"
 LinearSolverMechMaxIter="200"
 LinearSolverMechPrintJsonDefinition="1"
 LinearSolverMechReduction="1e-06"
@@ -159,6 +162,7 @@ MinStrictMbIter="-1"
 MinTimeStepBasedOnNewtonIterations="0"
 MinTimeStepBeforeShuttingProblematicWellsInDays="0.01"
 MinTimeStepSize="0"
+MswSymmetricAcceleration="0"
 NetworkMaxOuterIterations="3"
 NetworkMaxPressureUpdateInBars="5"
 NetworkMaxStrictOuterIterations="10"
@@ -295,6 +299,7 @@ UseImplicitIpr="1"
 UseMultisegmentWell="1"
 UseUpdateStabilization="1"
 VerifyGpuAwareMpi="0"
+VtkMechGridInterval="1"
 VtkWriteAverageMolarMasses="0"
 VtkWriteDensities="1"
 VtkWriteDofIndex="0"
@@ -343,132 +348,132 @@ ZoltanImbalanceTol="1.1"
 ZoltanParams="graph"
 ZoltanPhgEdgeSizeThreshold="0.35"
 
-Reading deck file '/Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.data'
-    0 Reading RUNSPEC  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 2
-    1 Reading DIMENS   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 3
-    2 Reading OIL      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 6
-    3 Reading WATER    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 7
-    4 Reading GAS      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 8
-    5 Reading DISGAS   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 9
-    6 Reading METRIC   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 10
-    7 Reading THERMAL  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 11
-    8 Reading MECH     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 13
-    9 Reading FRAC     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 14
-   10 Reading START    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 15
-   11 Reading GRIDOPTS in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 17
-   12 Reading EQLDIMS  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 19
-   13 Reading REGDIMS  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 21
-   14 Reading TABDIMS  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 23
-   15 Reading WELLDIMS in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 25
-   16 Reading VFPPDIMS in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 27
-   17 Reading UNIFIN   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 29
-   18 Reading UNIFOUT  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 30
-   19 Reading GRID     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 31
-   20 Reading NEWTRAN  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 32
-   21 Reading GRIDFILE in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 33
-   22 Reading GRIDUNIT in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 35
-   23 Reading INIT     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 37
-   24 Reading TOPS     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 41
-   25 Reading DXV      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 43
-   26 Reading DYV      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 45
-   27 Reading DZV      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 47
-   28 Reading EQUALS   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 58
-   29 Reading EQUALS   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 63
-   30 Reading COPY     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 72
-   31 Reading MULTIPLY in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 76
-   32 Reading EQUALS   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 81
-   33 Reading BCCON    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 92
-   34 Reading RPTGRID  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 101
-   35 Reading EDIT     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 103
-   36 Reading PROPS    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 104
-   37 Reading NOECHO   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 105
-   38 Reading SPECROCK in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 107
-   39 Reading SPECHEAT in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 111
-   40 Reading DENSITY  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 115
-   41 Reading PVTW     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 118
-   42 Reading PVTO     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 121
-   43 Reading PVDG     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 138
-   44 Reading ROCK     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 141
-   45 Reading SWOF     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 144
-   46 Reading SGOF     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 146
-   47 Reading REGIONS  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 148
-   48 Reading EQUALS   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 149
-   49 Reading SOLUTION in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 154
-   50 Reading RPTRST   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 155
-   51 Reading EQUIL    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 157
-   52 Reading PBVD     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 160
-   53 Reading RTEMPVD  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 165
-   54 Reading STREQUIL in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 170
-   55 Reading SUMMARY  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 177
-   56 Reading ALL      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
-   57 Reading PERFORMA in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 179
-   58 Reading WFCFFVIR in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 180
-   59 Reading WFCFFVIR in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 183
-   60 Reading WFCWFVIR in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 187
-   61 Reading WFCFVIR  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 190
-   62 Reading CFCFFVIR in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 193
-   63 Reading CFCWFVIR in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 198
-   64 Reading CFCFVIR  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 202
-   65 Reading WFCFFVIT in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 207
-   66 Reading WFCWFVIR in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 210
-   67 Reading WFCWFVIT in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 212
-   68 Reading WFCFVIR  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 215
-   69 Reading WFCFVIT  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 218
-   70 Reading WWIRFRAC in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 221
-   71 Reading CWIR     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 223
-   72 Reading CWIRFRAC in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 226
-   73 Reading CFCFFRAC in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 230
-   74 Reading CFCFRATE in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 233
-   75 Reading CPI      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 237
-   76 Reading CINJFVR  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 240
-   77 Reading CINJFVT  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 243
-   78 Reading CFCSKIN  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 246
-   79 Reading CFCWIDTH in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 249
-   80 Reading CFCPERM  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 252
-   81 Reading CFCPORO  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 255
-   82 Reading CFCRAD   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 258
-   83 Reading CFCAOF   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 261
-   84 Reading CFRINJPR in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 265
-   85 Reading CFRINJBH in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 269
-   86 Reading CFRINJRA in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 273
-   87 Reading CWIR     in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 277
-   88 Reading CTFAC    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 280
-   89 Reading CPR      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 284
-   90 Reading CFRAREA  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 288
-   91 Reading CFRFLUX  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 291
-   92 Reading CFRHEIGH in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 294
-   93 Reading CFRLENGT in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 297
-   94 Reading CFRFVOLU in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 301
-   95 Reading CFRWI    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 304
-   96 Reading CFRAVGW  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 307
-   97 Reading CFRAVGFW in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 310
-   98 Reading CPI      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 314
-   99 Reading CINJFVR  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 317
-  100 Reading CINJFVT  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 320
-  101 Reading BPR      in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 324
-  102 Reading BTEMP    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 327
-  103 Reading BSTRSSXX in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 330
-  104 Reading SCHEDULE in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 336
-  105 Reading TUNING   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 337
-  106 Reading NUPCOL   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 341
-  107 Reading BCPROP   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 345
-  108 Reading BCMECH   in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 353
-  109 Reading GRUPTREE in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 360
-  110 Reading WELSPECS in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 372
-  111 Reading COMPDAT  in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 376
-  112 Reading WCONINJE in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 401
-  113 Reading WSEED    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 406
-  114 Reading WTEMP    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 418
-  115 Reading TSTEP    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 421
-  116 Reading DATES    in /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 425
+Reading deck file '/Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.data'
+    0 Reading RUNSPEC  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 2
+    1 Reading DIMENS   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 3
+    2 Reading OIL      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 6
+    3 Reading WATER    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 7
+    4 Reading GAS      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 8
+    5 Reading DISGAS   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 9
+    6 Reading METRIC   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 10
+    7 Reading THERMAL  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 11
+    8 Reading MECH     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 13
+    9 Reading FRAC     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 14
+   10 Reading START    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 15
+   11 Reading GRIDOPTS in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 17
+   12 Reading EQLDIMS  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 19
+   13 Reading REGDIMS  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 21
+   14 Reading TABDIMS  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 23
+   15 Reading WELLDIMS in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 25
+   16 Reading VFPPDIMS in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 27
+   17 Reading UNIFIN   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 29
+   18 Reading UNIFOUT  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 30
+   19 Reading GRID     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 31
+   20 Reading NEWTRAN  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 32
+   21 Reading GRIDFILE in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 33
+   22 Reading GRIDUNIT in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 35
+   23 Reading INIT     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 37
+   24 Reading TOPS     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 41
+   25 Reading DXV      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 43
+   26 Reading DYV      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 45
+   27 Reading DZV      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 47
+   28 Reading EQUALS   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 58
+   29 Reading EQUALS   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 63
+   30 Reading COPY     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 72
+   31 Reading MULTIPLY in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 76
+   32 Reading EQUALS   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 81
+   33 Reading BCCON    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 92
+   34 Reading RPTGRID  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 101
+   35 Reading EDIT     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 103
+   36 Reading PROPS    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 104
+   37 Reading NOECHO   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 105
+   38 Reading SPECROCK in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 107
+   39 Reading SPECHEAT in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 111
+   40 Reading DENSITY  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 115
+   41 Reading PVTW     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 118
+   42 Reading PVTO     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 121
+   43 Reading PVDG     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 138
+   44 Reading ROCK     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 141
+   45 Reading SWOF     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 144
+   46 Reading SGOF     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 146
+   47 Reading REGIONS  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 148
+   48 Reading EQUALS   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 149
+   49 Reading SOLUTION in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 154
+   50 Reading RPTRST   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 155
+   51 Reading EQUIL    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 157
+   52 Reading PBVD     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 160
+   53 Reading RTEMPVD  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 165
+   54 Reading STREQUIL in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 170
+   55 Reading SUMMARY  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 177
+   56 Reading ALL      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
+   57 Reading PERFORMA in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 179
+   58 Reading WFCFFVIR in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 180
+   59 Reading WFCFFVIR in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 183
+   60 Reading WFCWFVIR in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 187
+   61 Reading WFCFVIR  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 190
+   62 Reading CFCFFVIR in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 193
+   63 Reading CFCWFVIR in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 198
+   64 Reading CFCFVIR  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 202
+   65 Reading WFCFFVIT in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 207
+   66 Reading WFCWFVIR in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 210
+   67 Reading WFCWFVIT in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 212
+   68 Reading WFCFVIR  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 215
+   69 Reading WFCFVIT  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 218
+   70 Reading WWIRFRAC in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 221
+   71 Reading CWIR     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 223
+   72 Reading CWIRFRAC in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 226
+   73 Reading CFCFFRAC in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 230
+   74 Reading CFCFRATE in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 233
+   75 Reading CPI      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 237
+   76 Reading CINJFVR  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 240
+   77 Reading CINJFVT  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 243
+   78 Reading CFCSKIN  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 246
+   79 Reading CFCWIDTH in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 249
+   80 Reading CFCPERM  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 252
+   81 Reading CFCPORO  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 255
+   82 Reading CFCRAD   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 258
+   83 Reading CFCAOF   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 261
+   84 Reading CFRINJPR in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 265
+   85 Reading CFRINJBH in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 269
+   86 Reading CFRINJRA in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 273
+   87 Reading CWIR     in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 277
+   88 Reading CTFAC    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 280
+   89 Reading CPR      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 284
+   90 Reading CFRAREA  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 288
+   91 Reading CFRFLUX  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 291
+   92 Reading CFRHEIGH in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 294
+   93 Reading CFRLENGT in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 297
+   94 Reading CFRFVOLU in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 301
+   95 Reading CFRWI    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 304
+   96 Reading CFRAVGW  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 307
+   97 Reading CFRAVGFW in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 310
+   98 Reading CPI      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 314
+   99 Reading CINJFVR  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 317
+  100 Reading CINJFVT  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 320
+  101 Reading BPR      in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 324
+  102 Reading BTEMP    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 327
+  103 Reading BSTRSSXX in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 330
+  104 Reading SCHEDULE in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 336
+  105 Reading TUNING   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 337
+  106 Reading NUPCOL   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 341
+  107 Reading BCPROP   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 345
+  108 Reading BCMECH   in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 353
+  109 Reading GRUPTREE in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 360
+  110 Reading WELSPECS in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 372
+  111 Reading COMPDAT  in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 376
+  112 Reading WCONINJE in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 401
+  113 Reading WSEED    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 406
+  114 Reading WTEMP    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 418
+  115 Reading TSTEP    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 421
+  116 Reading DATES    in /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 425
 
 Warning: Unsupported keywords or keyword items:
 
   RPTGRID: keyword not supported
-  In file: /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA, line 101
+  In file: /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA, line 101
 
   NOECHO: keyword not supported
-  In file: /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA, line 105
+  In file: /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA, line 105
 
 Simulation will solve for mechanical quantities
 
@@ -478,7 +483,7 @@ Creating grid from keywords DX, DY, DZ and TOPS
 4 fluid phases are active
 
 Processing dynamic information from
-/Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 336
+/Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 336
 Initializing report step 0/4 at 2020-01-01 0 DAYS line 336
 Processing keyword TUNING at line 337
 Processing keyword NUPCOL at line 341
@@ -565,16 +570,16 @@ Property tree for linear solvers:
 Warning: ESMRY is incompatible with MECH/FRAC. Request for ESMRY output ignored.
 
 Warning: Unhandled summary keyword ALL/FAQR
-In /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
+In /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
 
 Warning: Unhandled summary keyword ALL/FAQRG
-In /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
+In /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
 
 Warning: Unhandled summary keyword ALL/FAQT
-In /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
+In /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
 
 Warning: Unhandled summary keyword ALL/FAQTG
-In /Users/hnil/Documents/OPM/opm_geomech/geomech-cleanup/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
+In /Users/hnil/Documents/OPM/opm_geomech/defaults-2026-11-26/opm-flowgeomechanics/data/SIMPLE_MECH_NX_11_NY_11_NZ_25_FRAC.DATA line 178
 {
     "hasfractures": "true",
     "verbosity": "1",
@@ -701,25 +706,47 @@ Using Newton nonlinear solver.
 Starting time step 0, stepsize 1 days, at day 0/5, date = 01-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
 VEM face quadrature: kite
 Setting stability choise to 1
 Property tree for mech linear solver:
 {
-    "tol": "9.9999999999999995e-07",
-    "maxiter": "200",
-    "verbosity": "0",
-    "solver": "bicgstab",
+    "solver": "cg",
+    "tol": "7e-6",
+    "maxiter": "400",
+    "tol_relative_to_load": "true",
+    "verbosity": "1",
     "preconditioner": {
-        "type": "paroverilu0",
-        "relaxation": "0.90000000000000002",
-        "ilulevel": "0"
+        "type": "mech_lines",
+        "plane_theta": "0.3",
+        "plane_comps": "3",
+        "plane_cap": "200",
+        "inner": {
+            "type": "hypre",
+            "max_levels": "25",
+            "print_level": "0",
+            "coarsen_type": "8",
+            "strong_threshold": "0.7",
+            "agg_num_levels": "0",
+            "agg_interp_levels": "0",
+            "max_row_sum": "0.8",
+            "interp_type": "6",
+            "relax_type": "6",
+            "relax_order": "1",
+            "max_coarse_size": "500",
+            "num_sweeps": "1",
+            "nodal": "0",
+            "interp_vec_variant": "2",
+            "num_functions": "3"
+        }
     }
 }
 
-Mechanical solve stats: solves=1, linear_iterations=90 (total 90), solve_time_s=0.141475 (total 0.141475), converged=true
+
+Warning: mech solver: interp_vec_variant ignored, it needs nodal > 0
+mech_lines: 148 lines, 25 plane blocks over 3600 nodes, largest band 80, 3740 nodes in multi-node lines, setup 0.045752 s
+Mechanical solver setup: 0.082 s
+Mechanical solve stats: solves=1, linear_iterations=10 (total 10), solve_time_s=0.138805 (total 0.138805), converged=true
 
 Fracture seed on B-3H: flow-width floor (WSEED WIDTH) = 0.000100 m
 Creating trimesh with radius: 5, edgelen: 1, ax1: 0,0,-5, ax2: -4.330127018922193,0,-2.5
@@ -731,7 +758,9 @@ Activating fracture Fracture_on_B-3H_perf_0_nr
 Writing fracture data to VTK files at time: 0grid_size156
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 1), nonlinear_iterations=2 (total 2), linear_solves=1 (total 1), linear_iterations=0 (total 0), closed_cell_toggles=180 (total 180), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.00485142 (total 0.00485142), converged=true
+Fracture solve stats: fractures_solved=1 (total 1), nonlinear_iterations=2 (total 2), linear_solves=1 (total 1), linear_iterations=0 (total 0), closed_cell_toggles=180 (total 180), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=1 (total 1), mech_factor_s=0.000514958 (total 0.000514958), krylov_s=0.000116542 (total 0.000116542), precond_apply_s=3.5458e-05 (total 3.5458e-05), solve_time_s=0.00744617 (total 0.00744617), converged=true, peak_rss_mb=202
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 0 --------
 Adding connections to schedule
 
@@ -740,13 +769,13 @@ Well its= 2 Newton its= 2, linearizations= 3 (0.0sec), linear its=  2 (0.0sec)
 Starting time step 1, stepsize 2 days, at day 1/5, date = 02-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=2, linear_iterations=45 (total 135), solve_time_s=0.0714192 (total 0.212894), converged=true
+Mechanical solve stats: solves=2, linear_iterations=5 (total 15), solve_time_s=0.0730919 (total 0.211897), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 2), nonlinear_iterations=2 (total 4), linear_solves=1 (total 2), linear_iterations=0 (total 0), closed_cell_toggles=0 (total 180), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.00505617 (total 0.00990758), converged=true
+Fracture solve stats: fractures_solved=1 (total 2), nonlinear_iterations=2 (total 4), linear_solves=1 (total 2), linear_iterations=0 (total 0), closed_cell_toggles=0 (total 180), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=1 (total 2), mech_factor_s=0.000398333 (total 0.000913291), krylov_s=0.000106084 (total 0.000222626), precond_apply_s=3.7417e-05 (total 7.2875e-05), solve_time_s=0.00755717 (total 0.0150033), converged=true, peak_rss_mb=205
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 0 --------
 Adding connections to schedule
 
@@ -755,13 +784,13 @@ Well its= 1 Newton its= 2, linearizations= 3 (0.0sec), linear its=  0 (0.0sec)
 Starting time step 2, stepsize 2 days, at day 3/5, date = 04-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=3, linear_iterations=47 (total 182), solve_time_s=0.0732005 (total 0.286095), converged=true
+Mechanical solve stats: solves=3, linear_iterations=4 (total 19), solve_time_s=0.0586086 (total 0.270505), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 3), nonlinear_iterations=2 (total 6), linear_solves=1 (total 3), linear_iterations=0 (total 0), closed_cell_toggles=0 (total 180), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.00493167 (total 0.0148392), converged=true
+Fracture solve stats: fractures_solved=1 (total 3), nonlinear_iterations=2 (total 6), linear_solves=1 (total 3), linear_iterations=0 (total 0), closed_cell_toggles=0 (total 180), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=1 (total 3), mech_factor_s=0.000876417 (total 0.00178971), krylov_s=0.000166458 (total 0.000389084), precond_apply_s=4.4792e-05 (total 0.000117667), solve_time_s=0.0101253 (total 0.0251287), converged=true, peak_rss_mb=205
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 0 --------
 Adding connections to schedule
 
@@ -776,13 +805,13 @@ Report step  1/4 at day 5/100.5, date = 06-Jan-2020
 Starting time step 0, stepsize 5 days, at day 5/10, date = 06-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=4, linear_iterations=42 (total 224), solve_time_s=0.0658593 (total 0.351954), converged=true
+Mechanical solve stats: solves=4, linear_iterations=4 (total 23), solve_time_s=0.0570666 (total 0.327572), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 4), nonlinear_iterations=2 (total 8), linear_solves=1 (total 4), linear_iterations=0 (total 0), closed_cell_toggles=0 (total 180), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.00486288 (total 0.0197021), converged=true
+Fracture solve stats: fractures_solved=1 (total 4), nonlinear_iterations=2 (total 8), linear_solves=1 (total 4), linear_iterations=0 (total 0), closed_cell_toggles=0 (total 180), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=1 (total 4), mech_factor_s=0.000394375 (total 0.00218408), krylov_s=0.000185958 (total 0.000575042), precond_apply_s=5.9333e-05 (total 0.000177), solve_time_s=0.00702837 (total 0.032157), converged=true, peak_rss_mb=207
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 0 --------
 Adding connections to schedule
 
@@ -797,13 +826,13 @@ Report step  2/4 at day 10/100.5, date = 11-Jan-2020
 Starting time step 0, stepsize 5 days, at day 10/15, date = 11-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=5, linear_iterations=43 (total 267), solve_time_s=0.0665324 (total 0.418487), converged=true
+Mechanical solve stats: solves=5, linear_iterations=4 (total 27), solve_time_s=0.0661575 (total 0.39373), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 5), nonlinear_iterations=101 (total 109), linear_solves=93 (total 97), linear_iterations=20 (total 20), closed_cell_toggles=5172 (total 5352), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.50065 (total 0.520352), converged=true
+Fracture solve stats: fractures_solved=1 (total 5), nonlinear_iterations=101 (total 109), linear_solves=93 (total 97), linear_iterations=20 (total 20), closed_cell_toggles=5172 (total 5352), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=73 (total 77), mech_factor_s=0.337133 (total 0.339317), krylov_s=0.0391086 (total 0.0396836), precond_apply_s=0.0209762 (total 0.0211532), solve_time_s=0.631395 (total 0.663552), converged=true, peak_rss_mb=236
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 0 --------
 Adding connections to schedule
 
@@ -818,13 +847,13 @@ Report step  3/4 at day 15/100.5, date = 16-Jan-2020
 Starting time step 0, stepsize 0.1 days, at day 15/100.5, date = 16-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=6, linear_iterations=20 (total 287), solve_time_s=0.0328905 (total 0.451377), converged=true
+Mechanical solve stats: solves=6, linear_iterations=2 (total 29), solve_time_s=0.0388208 (total 0.43255), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 6), nonlinear_iterations=219 (total 328), linear_solves=207 (total 304), linear_iterations=42 (total 62), closed_cell_toggles=6486 (total 11838), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.69078 (total 1.21113), converged=true
+Fracture solve stats: fractures_solved=1 (total 6), nonlinear_iterations=219 (total 328), linear_solves=207 (total 304), linear_iterations=42 (total 62), closed_cell_toggles=6486 (total 11838), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=165 (total 242), mech_factor_s=0.479807 (total 0.819125), krylov_s=0.0672468 (total 0.10693), precond_apply_s=0.036013 (total 0.0571661), solve_time_s=0.90972 (total 1.57327), converged=true, peak_rss_mb=241
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 1 --------
 Adding connections to schedule
 
@@ -835,13 +864,13 @@ Well its= 1 Newton its= 2, linearizations= 3 (0.0sec), linear its=  1 (0.0sec)
 Starting time step 1, stepsize 0.1 days, at day 15.1/100.5, date = 16-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=7, linear_iterations=20 (total 307), solve_time_s=0.0333526 (total 0.48473), converged=true
+Mechanical solve stats: solves=7, linear_iterations=2 (total 31), solve_time_s=0.0313519 (total 0.463902), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 7), nonlinear_iterations=10 (total 338), linear_solves=8 (total 312), linear_iterations=3 (total 65), closed_cell_toggles=431 (total 12269), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.0435696 (total 1.2547), converged=true
+Fracture solve stats: fractures_solved=1 (total 7), nonlinear_iterations=10 (total 338), linear_solves=8 (total 312), linear_iterations=1 (total 63), closed_cell_toggles=431 (total 12269), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=5 (total 247), mech_factor_s=0.0163979 (total 0.835523), krylov_s=0.00299875 (total 0.109929), precond_apply_s=0.00168525 (total 0.0588514), solve_time_s=0.0557747 (total 1.62905), converged=true, peak_rss_mb=244
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 1 --------
 Adding connections to schedule
 
@@ -850,13 +879,13 @@ Well its= 1 Newton its= 2, linearizations= 3 (0.0sec), linear its=  1 (0.0sec)
 Starting time step 2, stepsize 0.3 days, at day 15.2/100.5, date = 16-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=8, linear_iterations=27 (total 334), solve_time_s=0.0435286 (total 0.528258), converged=true
+Mechanical solve stats: solves=8, linear_iterations=3 (total 34), solve_time_s=0.041868 (total 0.50577), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 8), nonlinear_iterations=565 (total 903), linear_solves=548 (total 860), linear_iterations=113 (total 178), closed_cell_toggles=6472 (total 18741), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.840002 (total 2.0947), converged=true
+Fracture solve stats: fractures_solved=1 (total 8), nonlinear_iterations=565 (total 903), linear_solves=548 (total 860), linear_iterations=110 (total 173), closed_cell_toggles=6472 (total 18741), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=429 (total 676), mech_factor_s=0.591731 (total 1.42725), krylov_s=0.109257 (total 0.219186), precond_apply_s=0.059197 (total 0.118048), solve_time_s=1.19184 (total 2.82089), converged=true, peak_rss_mb=247
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 1 --------
 Adding connections to schedule
 
@@ -865,13 +894,13 @@ Well its= 1 Newton its= 2, linearizations= 3 (0.0sec), linear its=  1 (0.0sec)
 Starting time step 3, stepsize 0.1 days, at day 15.5/100.5, date = 16-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=9, linear_iterations=20 (total 354), solve_time_s=0.0330815 (total 0.56134), converged=true
+Mechanical solve stats: solves=9, linear_iterations=2 (total 36), solve_time_s=0.0396473 (total 0.545417), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 9), nonlinear_iterations=4 (total 907), linear_solves=3 (total 863), linear_iterations=1 (total 179), closed_cell_toggles=278 (total 19019), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.0141858 (total 2.10889), converged=true
+Fracture solve stats: fractures_solved=1 (total 9), nonlinear_iterations=4 (total 907), linear_solves=3 (total 863), linear_iterations=1 (total 174), closed_cell_toggles=278 (total 19019), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=2 (total 678), mech_factor_s=0.00529875 (total 1.43255), krylov_s=0.00107529 (total 0.220262), precond_apply_s=0.000527251 (total 0.118576), solve_time_s=0.0240921 (total 2.84498), converged=true, peak_rss_mb=247
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 0 --------
 Adding connections to schedule
 
@@ -880,13 +909,13 @@ Well its= 1 Newton its= 2, linearizations= 3 (0.0sec), linear its=  1 (0.0sec)
 Starting time step 4, stepsize 0.3 days, at day 15.6/100.5, date = 16-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=10, linear_iterations=27 (total 381), solve_time_s=0.0434154 (total 0.604755), converged=true
+Mechanical solve stats: solves=10, linear_iterations=3 (total 39), solve_time_s=0.0466654 (total 0.592083), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 10), nonlinear_iterations=4 (total 911), linear_solves=3 (total 866), linear_iterations=1 (total 180), closed_cell_toggles=2 (total 19021), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.0142319 (total 2.12312), converged=true
+Fracture solve stats: fractures_solved=1 (total 10), nonlinear_iterations=4 (total 911), linear_solves=3 (total 866), linear_iterations=1 (total 175), closed_cell_toggles=2 (total 19021), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=2 (total 680), mech_factor_s=0.00306692 (total 1.43562), krylov_s=0.000781166 (total 0.221043), precond_apply_s=0.000444833 (total 0.11902), solve_time_s=0.0182515 (total 2.86323), converged=true, peak_rss_mb=247
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 0 --------
 Adding connections to schedule
 
@@ -895,13 +924,13 @@ Well its= 1 Newton its= 2, linearizations= 3 (0.0sec), linear its=  1 (0.0sec)
 Starting time step 5, stepsize 0.9 days, at day 15.9/100.5, date = 16-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=11, linear_iterations=35 (total 416), solve_time_s=0.0553285 (total 0.660084), converged=true
+Mechanical solve stats: solves=11, linear_iterations=3 (total 42), solve_time_s=0.047784 (total 0.639867), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 11), nonlinear_iterations=692 (total 1603), linear_solves=671 (total 1537), linear_iterations=62 (total 242), closed_cell_toggles=16885 (total 35906), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=6.70809 (total 8.83122), converged=true
+Fracture solve stats: fractures_solved=1 (total 11), nonlinear_iterations=692 (total 1603), linear_solves=671 (total 1537), linear_iterations=62 (total 237), closed_cell_toggles=16885 (total 35906), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=609 (total 1289), mech_factor_s=5.8532 (total 7.28882), krylov_s=0.429862 (total 0.650905), precond_apply_s=0.206006 (total 0.325026), solve_time_s=7.94129 (total 10.8045), converged=true, peak_rss_mb=248
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 0 --------
 Adding connections to schedule
 
@@ -910,13 +939,13 @@ Well its= 1 Newton its= 2, linearizations= 3 (0.0sec), linear its=  1 (0.0sec)
 Starting time step 6, stepsize 2.7 days, at day 16.8/100.5, date = 17-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=12, linear_iterations=39 (total 455), solve_time_s=0.0610699 (total 0.721154), converged=true
+Mechanical solve stats: solves=12, linear_iterations=4 (total 46), solve_time_s=0.0516336 (total 0.691501), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 12), nonlinear_iterations=39 (total 1642), linear_solves=33 (total 1570), linear_iterations=23 (total 265), closed_cell_toggles=229 (total 36135), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.214557 (total 9.04577), converged=true
+Fracture solve stats: fractures_solved=1 (total 12), nonlinear_iterations=39 (total 1642), linear_solves=33 (total 1570), linear_iterations=23 (total 260), closed_cell_toggles=229 (total 36135), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=10 (total 1299), mech_factor_s=0.0651295 (total 7.35395), krylov_s=0.0209665 (total 0.671871), precond_apply_s=0.012436 (total 0.337462), solve_time_s=0.255579 (total 11.0601), converged=true, peak_rss_mb=248
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 1 --------
 Adding connections to schedule
 
@@ -925,13 +954,13 @@ Well its= 1 Newton its= 2, linearizations= 3 (0.0sec), linear its=  1 (0.0sec)
 Starting time step 7, stepsize 8.1 days, at day 19.5/100.5, date = 20-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=13, linear_iterations=42 (total 497), solve_time_s=0.0653123 (total 0.786466), converged=true
+Mechanical solve stats: solves=13, linear_iterations=4 (total 50), solve_time_s=0.0505527 (total 0.742053), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 13), nonlinear_iterations=35 (total 1677), linear_solves=29 (total 1599), linear_iterations=8 (total 273), closed_cell_toggles=228 (total 36363), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.214209 (total 9.25998), converged=true
+Fracture solve stats: fractures_solved=1 (total 13), nonlinear_iterations=35 (total 1677), linear_solves=29 (total 1599), linear_iterations=8 (total 268), closed_cell_toggles=228 (total 36363), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=10 (total 1309), mech_factor_s=0.071918 (total 7.42587), krylov_s=0.0172346 (total 0.689106), precond_apply_s=0.0100435 (total 0.347506), solve_time_s=0.2674 (total 11.3275), converged=true, peak_rss_mb=248
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 1 --------
 Adding connections to schedule
 
@@ -940,13 +969,13 @@ Well its= 1 Newton its= 2, linearizations= 3 (0.0sec), linear its=  0 (0.0sec)
 Starting time step 8, stepsize 24.3 days, at day 27.6/100.5, date = 28-Jan-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=14, linear_iterations=47 (total 544), solve_time_s=0.0738143 (total 0.86028), converged=true
+Mechanical solve stats: solves=14, linear_iterations=5 (total 55), solve_time_s=0.0794786 (total 0.821532), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 14), nonlinear_iterations=43 (total 1720), linear_solves=37 (total 1636), linear_iterations=3 (total 276), closed_cell_toggles=77 (total 36440), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.247671 (total 9.50765), converged=true
+Fracture solve stats: fractures_solved=1 (total 14), nonlinear_iterations=43 (total 1720), linear_solves=37 (total 1636), linear_iterations=3 (total 271), closed_cell_toggles=77 (total 36440), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=15 (total 1324), mech_factor_s=0.0995523 (total 7.52542), krylov_s=0.0194479 (total 0.708554), precond_apply_s=0.0111678 (total 0.358673), solve_time_s=0.299411 (total 11.6269), converged=true, peak_rss_mb=248
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 1 --------
 Adding connections to schedule
 
@@ -955,13 +984,13 @@ Well its= 1 Newton its= 3, linearizations= 4 (0.0sec), linear its=  3 (0.0sec)
 Starting time step 9, stepsize 48.6 days, at day 51.9/100.5, date = 21-Feb-2020
 Geomech begin time step
 
-Geomech model endstimeStep
-
 Update Forces for Geomechanics
-Mechanical solve stats: solves=15, linear_iterations=45 (total 589), solve_time_s=0.0707526 (total 0.931033), converged=true
+Mechanical solve stats: solves=15, linear_iterations=5 (total 60), solve_time_s=0.0686857 (total 0.890218), converged=true
 
 Activating fracture Fracture_on_B-3H_perf_0_nr
-Fracture solve stats: fractures_solved=1 (total 15), nonlinear_iterations=71 (total 1791), linear_solves=63 (total 1699), linear_iterations=0 (total 276), closed_cell_toggles=184 (total 36624), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), solve_time_s=0.167181 (total 9.67483), converged=true
+Fracture solve stats: fractures_solved=1 (total 15), nonlinear_iterations=71 (total 1791), linear_solves=63 (total 1699), linear_iterations=0 (total 271), closed_cell_toggles=184 (total 36624), linear_solve_failures=0 (total 0), ladder_rescues=0 (total 0), mech_factorizations=15 (total 1339), mech_factor_s=0.0374833 (total 7.56291), krylov_s=0.0232236 (total 0.731777), precond_apply_s=0.0149966 (total 0.37367), solve_time_s=0.217926 (total 11.8448), converged=true, peak_rss_mb=248
+Geomech model endstimeStep
+
 ---------- Starting propagation at level: 1 --------
 Adding connections to schedule
 
@@ -978,17 +1007,17 @@ Writing fracture data to VTK files at time: 4.48416e+06grid_size416
 
 Number of MPI processes:         1
 Threads per MPI process:         2
-Setup time:                      0.04 s
-  Deck input:                    0.01 s
+Setup time:                      0.06 s
+  Deck input:                    0.02 s
 Number of timesteps:            15
-Simulation time:                11.62 s
-  Assembly time:                 0.06 s (Wasted: 0.0 s; 0.0%)
-    Well assembly:               0.00 s (Wasted: 0.0 s; 0.0%)
-  Linear solve time:             0.11 s (Wasted: 0.0 s; 0.0%)
-    Linear setup:                0.08 s (Wasted: 0.0 s; 0.0%)
-  Props/update time:             0.04 s (Wasted: 0.0 s; 0.0%)
-  Pre/post step:                11.25 s (Wasted: 0.0 s; 0.0%)
-  Output write time:             0.18 s
+Simulation time:                13.83 s
+  Assembly time:                 0.12 s (Wasted: 0.0 s; 0.0%)
+    Well assembly:               0.01 s (Wasted: 0.0 s; 0.0%)
+  Linear solve time:             0.15 s (Wasted: 0.0 s; 0.0%)
+    Linear setup:                0.11 s (Wasted: 0.0 s; 0.0%)
+  Props/update time:             0.08 s (Wasted: 0.0 s; 0.0%)
+  Pre/post step:                 0.05 s (Wasted: 0.0 s; 0.0%)
+  Output write time:             0.23 s
 Overall Linearizations:         49      (Wasted:     0; 0.0%)
 Overall Newton Iterations:      34      (Wasted:     0; 0.0%)
 Overall Linear Iterations:      16      (Wasted:     0; 0.0%)
@@ -996,8 +1025,8 @@ Overall Linear Iterations:      16      (Wasted:     0; 0.0%)
 
 
 Error summary:
-Warnings          6
-Info              345
+Warnings          7
+Info              347
 Errors            0
 Bugs              0
 Debug             0

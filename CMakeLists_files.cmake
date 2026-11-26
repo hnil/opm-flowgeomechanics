@@ -25,6 +25,7 @@
 
 list (APPEND MAIN_SOURCE_FILES
 	opm/geomech/BuiltinFractureParams.cpp
+	opm/geomech/BuiltinMechSolver.cpp
 	opm/geomech/CutDe.cpp
 	opm/geomech/CgalHelper.cpp
 	opm/geomech/DiscreteDisplacement.cpp
@@ -64,6 +65,7 @@ list (APPEND PUBLIC_HEADER_FILES
 	opm/geomech/GeoMechModel.hpp
 	opm/geomech/MechOptions.hpp
 	opm/geomech/FlowProblemGeoMech.hpp
+	opm/geomech/BuiltinMechSolver.hpp
 	opm/geomech/FlowGeoMechLinearSolverParameters.hpp
 	opm/geomech/FracturePressureAssemblerAD.hpp
 	opm/geomech/FractureConnectionId.hpp
