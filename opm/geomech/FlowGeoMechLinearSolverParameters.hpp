@@ -47,6 +47,10 @@ struct LinearSolverMech{
     static constexpr auto value = "mech_lines";
 };
 
+struct MechMaxUnconvergedSolves {
+    static constexpr int value = 0;
+};
+
 struct LinearSolverMechPrintJsonDefinition {
     static constexpr auto value = true;
 };
@@ -82,6 +86,8 @@ namespace Opm {
           Parameters::Register< Parameters::LinearSolverMech>("Mechanics linear solver: mech_lines (default; CG with line/plane blocks, multiplicative "
                                                          "on up to 2 ranks, additive Chebyshev degree 3 on more, ILU0 inner without HYPRE), "
                                                          "ilu0, amg, umfpack, or a JSON file ending in '.json'");
+          Parameters::Register< Parameters::MechMaxUnconvergedSolves>("Number of unconverged mechanics solves the run may continue on "
+                                                                    "(where the time step cannot be cut); one more stops the run. -1: no limit");
           Parameters::Register< Parameters::LinearSolverMechPrintJsonDefinition>("Write the JSON definition of the linear solver setup to the DBG file.");
         }
 
