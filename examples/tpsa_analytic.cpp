@@ -180,8 +180,16 @@ private:
             const unsigned c = mapper.index(e);
             for (const auto& is : intersections(gv, e)) {
                 if (is.boundary()) {
+                    // TPSA asks for one value per cell side; use the area-weighted centre of its sub-faces
                     const auto x = is.geometry().center();
-                    faceCentre_[6 * std::size_t(c) + is.indexInInside()] = {x[0], x[1], x[2]};
+                    const double a = is.geometry().volume();
+                    auto& fc = faceCentre_[6 * std::size_t(c) + is.indexInInside()];
+                    auto& fa = faceArea_[6 * std::size_t(c) + is.indexInInside()];
+                    for (int d = 0; d < 3; ++d) {
+                        fc[d] = (fa * fc[d] + a * x[d]) / (fa + a);
+                    }
+                    fa += a;
+                    ++faceCount_[6 * std::size_t(c) + is.indexInInside()];
                 }
             }
             const auto cc = e.geometry().center();
@@ -257,6 +265,11 @@ private:
             }
         }
         const int sg = num[0] <= num[1] ? 0 : 1;
+        std::size_t multi = 0;
+        for (const auto& [k, n] : faceCount_) {
+            multi += n > 1;
+        }
+        std::printf("tpsa_analytic: %zu boundary cell sides with more than one sub-face\n", multi);
         std::printf("tpsa_analytic case %s cells %zu E %.4g nu %.4g: stress rel L2 %.4e (%s: %.4e), "
                     "max err / max stress %.4e (max stress %.4g MPa), stress sign %+d (other sign rel L2 %.3e), "
                     "disp rel L2 %.4e, source %.2f %.2f %.2f\n",
@@ -285,6 +298,8 @@ private:
 
     std::unique_ptr<AnalyticMech::Field> field_;
     std::map<std::size_t, std::array<double, 3>> faceCentre_;
+    std::map<std::size_t, double> faceArea_;
+    std::map<std::size_t, int> faceCount_;
     std::vector<double> load_;
     std::vector<std::array<double, 6>> exact_;
     std::string case_;
