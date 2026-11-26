@@ -50,6 +50,8 @@
 #include <opm/geomech/vem/vem.hpp>
 #include <opm/geomech/vem/vemutils.hpp>
 
+#include "AnalyticMechFields.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -63,81 +65,8 @@
 #include <tuple>
 #include <vector>
 
-namespace
-{
-// phi with lap(phi) = exp(-sum x_i^2/a_i^2): gradient and Hessian (xx, yy, zz, xy, yz, xz) by the
-// heat-kernel integral phi = -int_0^inf (e^{t lap} g) dt, trapezoid in log t.
-void
-gauss_potential(const double x[3], const double a[3], double grad[3], double hess[6])
-{
-    const double amin = std::min({a[0], a[1], a[2]}), amax = std::max({a[0], a[1], a[2]});
-    const double s0 = std::log(1e-8 * amin * amin), s1 = std::log(1e9 * amax * amax);
-    const int n = 600;
-    const double ds = (s1 - s0) / n;
-    for (int k = 0; k < 3; ++k)
-        grad[k] = 0;
-    for (int k = 0; k < 6; ++k)
-        hess[k] = 0;
-    for (int i = 0; i <= n; ++i) {
-        const double t = std::exp(s0 + i * ds), w = (i == 0 || i == n ? 0.5 : 1.0) * ds * t;
-        double d[3], ex = 0, pre = 1;
-        for (int k = 0; k < 3; ++k) {
-            d[k] = a[k] * a[k] + 4 * t;
-            pre *= a[k] / std::sqrt(d[k]);
-            ex += x[k] * x[k] / d[k];
-        }
-        if (ex > 700)
-            continue;
-        const double P = w * pre * std::exp(-ex);
-        for (int k = 0; k < 3; ++k) {
-            grad[k] += P * 2 * x[k] / d[k];
-            hess[k] += P * (2 / d[k] - 4 * x[k] * x[k] / (d[k] * d[k]));
-        }
-        hess[3] -= P * 4 * x[0] * x[1] / (d[0] * d[1]);
-        hess[4] -= P * 4 * x[1] * x[2] / (d[1] * d[2]);
-        hess[5] -= P * 4 * x[0] * x[2] / (d[0] * d[2]);
-    }
-}
-
-// 27-point Gauss rule on the trilinear map of a hex (Dune corner order): points and weights (|J| included)
-void
-hex_quadrature(const std::array<Dune::FieldVector<double, 3>, 8>& X, std::vector<std::array<double, 3>>& pts,
-               std::vector<double>& wts)
-{
-    const double gp[3] = {0.5 - 0.5 * std::sqrt(0.6), 0.5, 0.5 + 0.5 * std::sqrt(0.6)};
-    const double gw[3] = {5.0 / 18, 8.0 / 18, 5.0 / 18};
-    pts.clear();
-    wts.clear();
-    for (int a = 0; a < 3; ++a)
-        for (int b = 0; b < 3; ++b)
-            for (int c = 0; c < 3; ++c) {
-                const double r[3] = {gp[a], gp[b], gp[c]};
-                std::array<double, 3> p {0, 0, 0};
-                double J[3][3] = {{0}};
-                for (int k = 0; k < 8; ++k) {
-                    double N = 1, dN[3];
-                    for (int e = 0; e < 3; ++e)
-                        N *= ((k >> e) & 1) ? r[e] : 1 - r[e];
-                    for (int e = 0; e < 3; ++e) {
-                        dN[e] = ((k >> e) & 1) ? 1.0 : -1.0;
-                        for (int f = 0; f < 3; ++f)
-                            if (f != e)
-                                dN[e] *= ((k >> f) & 1) ? r[f] : 1 - r[f];
-                    }
-                    for (int i = 0; i < 3; ++i) {
-                        p[i] += N * X[k][i];
-                        for (int j = 0; j < 3; ++j)
-                            J[i][j] += X[k][i] * dN[j];
-                    }
-                }
-                const double det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1])
-                    - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
-                    + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
-                pts.push_back(p);
-                wts.push_back(gw[a] * gw[b] * gw[c] * std::abs(det));
-            }
-}
-} // namespace
+using Opm::AnalyticMech::gauss_potential;
+using Opm::AnalyticMech::hex_quadrature;
 
 int
 main(int argc, char** argv)

@@ -425,6 +425,16 @@ target_link_libraries(mech_standalone
 		opmflowgeomechanics
 )
 
+add_executable(tpsa_analytic
+	examples/tpsa_analytic.cpp
+)
+target_link_libraries(tpsa_analytic
+	PUBLIC
+		opmflowgeomechanics
+	PRIVATE
+		moduleVersionGeoMech
+)
+
 add_executable(test_partition_of_unity
 	examples/test_partition_of_unity.cpp
 )
