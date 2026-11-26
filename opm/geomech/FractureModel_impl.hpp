@@ -471,6 +471,16 @@ namespace Opm {
     }
 
     inline double
+    FractureModel::maxRelativeStepOpenChange() const
+    {
+        double r = 0.0;
+        for (size_t i = 0; i < wells_.size(); ++i)
+            for (const auto& fracture : well_fractures_[i])
+                r = std::max(r, fracture.relativeStepOpenChange());
+        return r;
+    }
+
+    inline double
     FractureModel::maxRelativeStepVolumeChange() const
     {
         double r = 0.0;

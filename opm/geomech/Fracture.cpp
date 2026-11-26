@@ -3028,11 +3028,14 @@ void Fracture::moveForwardInTime(double dt_last)
         burst_step_ = false;
         area_step_start_ = fp.area;
         volume_step_start_ = fp.volume;
+        open_area_wtol_ = prm_.get<double>("solver.postsolve_flip_width", 1.0e-6);
+        open_area_step_start_ = openArea_(open_area_wtol_);
         rate_step_start_ = well_rate_;
         logDtCaps_();
     } else {
         area_step_start_ = -1.0;
         volume_step_start_ = -1.0;
+        open_area_step_start_ = {-1.0, -1.0};
     }
     perf_pressure_step_start_ = perf_pressure_;
     // copy current state to "previous" state

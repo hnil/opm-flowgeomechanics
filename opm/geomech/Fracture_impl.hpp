@@ -231,6 +231,26 @@ Fracture::relativeStepVolumeChange() const
     return std::abs(calculateFractureProperties().volume / volume_step_start_ - 1.0);
 }
 
+inline std::pair<double, double>
+Fracture::openArea_(double wtol) const
+{
+    double open = 0.0, total = 0.0;
+    for (int c = 0; c < mesh_.numCells(); ++c) {
+        const double a = mesh_.cellArea(c);
+        total += a;
+        if (fracture_width_[c] > wtol) open += a;
+    }
+    return {open, total};
+}
+
+inline double
+Fracture::relativeStepOpenChange() const
+{
+    if (!active_ || open_area_step_start_.second <= 0.0) return 0.0;
+    const auto [open, total] = openArea_(open_area_wtol_);
+    return std::abs(open - open_area_step_start_.first) / std::max(total, open_area_step_start_.second);
+}
+
 inline int
 Fracture::numWellEquations() const
 {

@@ -311,6 +311,16 @@ namespace Opm
             const auto result = geomech.solveGeoMechAndFractureInStep();
             const auto& comm = this->simulator_.vanguard().grid().comm();
             const bool fracture_bad = comm.max(result.fracture_converged ? 0 : 1) > 0;
+            // opt-in: reject a step whose fracture opened or closed wholesale since the last accepted step
+            const double flip_limit = prm.get<double>("solver.postsolve_flip_fraction", 0.0);
+            double flip = 0.0;
+            double flip_volume = 0.0;
+            bool flipped = false;
+            if (flip_limit > 0.0 && geomech.fractureModelActive()) {
+                flip = comm.max(geomech.fractureModel().maxRelativeStepOpenChange());
+                flip_volume = comm.max(geomech.fractureModel().maxRelativeStepVolumeChange());
+                flipped = flip > flip_limit || flip_volume > prm.get<double>("solver.postsolve_flip_volume", 0.3);
+            }
             if (prm.get<bool>("solver.postsolve_seq_fallback", false) && geomech.fractureModelActive()) {
                 // growth that hit the cap or exceeded the limit ran on a pressure the flow has not seen
                 const auto& fm = geomech.fractureModel();
@@ -320,17 +330,18 @@ namespace Opm
                 const bool grew = growth > prm.get<double>("solver.postsolve_seq_growth", 0.1);
                 // closing changes the volume, not the area
                 const bool volume_jump = volume_change > prm.get<double>("solver.postsolve_seq_volume", 0.3);
-                if (fracture_bad || capped || grew || volume_jump) {
+                if (fracture_bad || capped || grew || volume_jump || flipped) {
                     geomech.requestSeqFallback(fracture_bad ? std::string("fracture solve unconverged")
                                                : capped ? std::string("growth capped")
                                                : grew   ? fmt::format("area growth {:.3g}", growth)
-                                                        : fmt::format("volume change {:.3g}", volume_change));
+                                               : volume_jump ? fmt::format("volume change {:.3g}", volume_change)
+                                                        : fmt::format("open area change {:.3g}", flip));
                     OPM_THROW_NOLOG(NumericalProblem, "PostSolve: retrying the step sequentially");
                 }
             }
             const bool mech_bad = prm.get<bool>("solver.unconverged_mech_dt_cut", false)
                 && comm.max(result.mech_converged ? 0 : 1) > 0;
-            if (!fracture_bad && !mech_bad) {
+            if (!fracture_bad && !mech_bad && !flipped) {
                 return;
             }
             const double step_start = timer.simulationTimeElapsed();
@@ -338,11 +349,13 @@ namespace Opm
                 postsolve_cut_step_start_ = step_start;
                 postsolve_cuts_this_step_ = 0;
             }
-            const std::string what = fracture_bad ? "fracture" : "mechanics";
+            const std::string what = fracture_bad ? "fracture solve unconverged"
+                : mech_bad ? "mechanics solve unconverged"
+                : fmt::format("open area change {:.3g}, volume change {:.3g}", flip, flip_volume);
             const double min_dt = prm.get<double>("solver.area_growth_guard_min_dt", 0.05) * 86400.0;
             const int max_cuts = prm.get<int>("solver.unconverged_fracture_max_cuts", 3);
             if (timer.currentStepLength() <= min_dt || postsolve_cuts_this_step_ >= max_cuts) {
-                OpmLog::warning(fmt::format("PostSolve: {} solve unconverged after {} dt cuts "
+                OpmLog::warning(fmt::format("PostSolve: {} after {} dt cuts "
                                             "(dt {:.4g} days) - accepting the step",
                                             what, postsolve_cuts_this_step_,
                                             timer.currentStepLength() / 86400.0));
@@ -350,11 +363,11 @@ namespace Opm
             }
             ++postsolve_cuts_this_step_;
             ++postsolve_cuts_total_;
-            OpmLog::warning(fmt::format("PostSolve: {} solve unconverged - cutting dt {:.4g} days "
+            OpmLog::warning(fmt::format("PostSolve: {} - cutting dt {:.4g} days "
                                         "(cut {} this step, {} in total)",
                                         what, timer.currentStepLength() / 86400.0,
                                         postsolve_cuts_this_step_, postsolve_cuts_total_));
-            OPM_THROW_NOLOG(NumericalProblem, "PostSolve " + what + " solve unconverged: dt cut requested");
+            OPM_THROW_NOLOG(NumericalProblem, "PostSolve " + what + ": dt cut requested");
         }
 
         //! An unconverged mechanics solve inside a step cuts the step: the fracture

@@ -552,6 +552,9 @@ public:
     double relativeStepRateChange() const;
     // |volume / volume at the step checkpoint - 1|; 0 before a checkpoint.
     double relativeStepVolumeChange() const;
+    // |open area - open area at the step checkpoint| / fracture area;
+    // open = width > solver.postsolve_flip_width (1e-6 m).
+    double relativeStepOpenChange() const;
     // Onset dt-hold: true while the fracture is still an unopened seed and the
     // perf pressure is rising (solver.onset_dt_limit > 0 arms it).
     bool onsetHoldActive() const;
@@ -979,6 +982,9 @@ private:
     double area_step_start_{-1.0};
     double perf_pressure_step_start_{-1.0};
     double volume_step_start_{-1.0}; // V0 for volume-paced propagation
+    std::pair<double, double> open_area_step_start_{-1.0, -1.0}; // (open, total) area, open = width > wtol
+    double open_area_wtol_{-1.0};
+    std::pair<double, double> openArea_(double wtol) const;
     // coupling-rate dt controller (opt-in): cap on the next flow step, set at the
     // step checkpoint from how fast perf pressure / area moved in the last step
     double coupling_dt_cap_{-1.0};
