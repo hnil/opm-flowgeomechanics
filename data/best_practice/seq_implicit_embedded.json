@@ -81,7 +81,7 @@
    "failure_on_nonconvergence": "false",
    "__3_closed_cell_handling": "--- closed-cell (contact) logic; drives convergence AND growth ---",
    "closed_cell_policy": "sticky",
-   "close_force_tolerance": "1.0e6",
+   "close_force_tolerance": 0.0,
    "reopen_force_tolerance": "1.0e5",
    "__4_fracture_flow_mech_coupling": "--- coupling block C inside the fracture system ---",
    "drop_fluid_mech_linearization": true,

@@ -294,18 +294,29 @@ python3 $ROOT/data/mac_tests_result/analysis/compare_runs.py <run-dir> \
 ```
 
 
-## Status of the configs (2026-08-25)
+## Retired sticky presets (2026-11-26)
 
-- **`seq_implicit_ratewell.json`** — the recommended uniform setting (rate-
+Use the presets of record (`sequential_implicit`, `standard`). Sticky contact with
+`close_force_tolerance=1e6` leaves open cells at zero width that cannot close: most fracture
+solves run to `max_iter`, and on a field sector the fracture never opened.
+
+- `legacy/seq_implicit_reveal.json`, `legacy/seq_implicit_robust.json` — moved, unchanged.
+- `seq_implicit_ratewell.json` — **legacy**, kept in place unchanged because the
+  `BANDTEST_geomech_best_practice_ratewell` and `PartitionStop` tests run it by path.
+- `seq_implicit_embedded*.json` — still in use (no record for embedded fractures), now with
+  `close_force_tolerance=0`.
+
+## Status of the configs (2026-08-25, partly superseded above)
+
+- `seq_implicit_ratewell.json` — was the recommended uniform setting (rate-
   controlled injectors). **`seq_implicit_fb.json`** — the Fischer-Burmeister
   alternative (same scope; zero contact chatter, see
   fracture_settings_REFERENCE.md and the coworker note TESTING_BEST_SETTINGS).
-- `seq_implicit_reveal.json` — the perf_pressure near-Reveal setting (needs the
-  1 mm deck floor; kept for BHP-driven wells and comparison work).
-- `seq_implicit_growth.json` / `seq_implicit_robust.json` — historical
-  intermediate states of the recommended setting (growth loop only; growth loop
-  + switch + hysteresis). Superseded by seq_implicit_ratewell.json; kept as
-  reference points for the development history. `seq_implicit_growth_cake.json`
+- `legacy/seq_implicit_reveal.json` — the perf_pressure near-Reveal setting (needs the
+  1 mm deck floor).
+- `seq_implicit_growth.json` / `legacy/seq_implicit_robust.json` — historical
+  intermediate states of the ratewell setting (growth loop only; growth loop
+  + switch + hysteresis). `seq_implicit_growth_cake.json`
   (accept-unconverged fallback) has been removed — its mechanism was replaced by
   the upstream --solver-min-time-step/--solver-continue-on-convergence-failure
   flags.
