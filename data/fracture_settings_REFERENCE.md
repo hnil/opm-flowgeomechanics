@@ -63,6 +63,7 @@ configs) is **dead**. It now lives under `fractureparam.solver` in the final con
 | `dt_limit` | growth/step limiter |
 | `max_iter_on_same_level` | cap on solves at one refinement level |
 | `target_cellcount`, `cellcount_threshold`, `numcell_threshold`, `max_num_coarsening` | trimesh coarsening / size control |
+| `coarsen_max_area_change` (0 = off) | refuse a level coarsening of the expansion mesh (above `cellcount_threshold`) that changes the fracture area by more than this fraction; the front then stays at the finer level |
 | `band_rings` | with `max_num_coarsening` > 0: fine rings kept at the front before each coarsening level (default 1). One ring makes the crack too compliant next to the tip; 3 restores the uniform-mesh tip pressure in the standalone penny bench |
 | `expand_level_consistent` | with coarsening: growth ends on the last solved mesh and level, not on an unsolved expansion. Default `false` (opt-in) |
 | `half_trans_own_cell` | pair each cubic-law half transmissibility with its own cell's width (default `true`); `false` restores the earlier pairing with the neighbour's width |

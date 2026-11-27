@@ -654,6 +654,7 @@ private:
        bool levelConsistent{false}; // expansion ends on the last solved grid and level
        double coarsenWidthRatio{0.0}; // 0: level coarsening ignores widths
        double coarsenWidthRatioFraction{0.0}; // share of parents allowed above the ratio
+       double coarsenMaxAreaChange{0.0}; // 0: a level coarsening may change the area freely
        double forceLimit{0.0};
        bool conservative{false};
        bool convergedCellsOnly{false};
@@ -728,6 +729,7 @@ private:
    void vetoClosedFront_(std::vector<double>& score, const std::vector<int>& front) const;
    bool removeNewZeroWithCells(RegularTrimesh& mesh,int cur_level,const RegularTrimesh& original_mesh) const;
    bool coarseningKeepsWidths_(const RegularTrimesh& mesh, int level, const PropagationOptions& opt) const;
+   static double coarseningAreaChange_(const RegularTrimesh& mesh, const PropagationOptions& opt);
    bool suppress_propagation_ = false;
    void composeFlowStateDonor(const std::vector<std::vector<CellRef>>& map1,
                               const std::vector<std::vector<CellRef>>& map2,

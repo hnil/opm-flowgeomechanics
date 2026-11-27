@@ -858,13 +858,22 @@ void Fracture::solve(const external::cvf::ref<external::cvf::BoundingBoxTree>& c
         const int max_iter_on_same_level = prm_.get<int>("solver.max_iter_on_same_level");
         const auto initial_mesh= *trimesh_;
         std::function<bool(const RegularTrimesh&, int)> may_coarsen;
-        if (opt.coarsenWidthRatio > 0.0) {
-            may_coarsen = [this, &opt](const RegularTrimesh& m, const int level) {
-                const bool ok = coarseningKeepsWidths_(m, level, opt);
-                if (!ok) {
-                    OpmLog::debug(fmt::format("Width ratio: no coarsening from level {}", level));
+        const bool area_guard = opt.coarsenMaxAreaChange > 0.0 && !joint_growth_round_;
+        if (opt.coarsenWidthRatio > 0.0 || area_guard) {
+            may_coarsen = [this, &opt, area_guard](const RegularTrimesh& m, const int level) {
+                if (area_guard) {
+                    const double change = coarseningAreaChange_(m, opt);
+                    if (change > opt.coarsenMaxAreaChange) {
+                        OpmLog::debug(fmt::format("Area change {:.3f}: no coarsening from level {} ({} cells)",
+                                                  change, level, m.numCells()));
+                        return false;
+                    }
                 }
-                return ok;
+                if (opt.coarsenWidthRatio > 0.0 && !coarseningKeepsWidths_(m, level, opt)) {
+                    OpmLog::debug(fmt::format("Width ratio: no coarsening from level {}", level));
+                    return false;
+                }
+                return true;
             };
         }
         auto [mesh, cur_level] =

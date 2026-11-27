@@ -1903,6 +1903,7 @@ Fracture::PropagationOptions::read(const PropertyTree& prm)
     o.levelConsistent = prm.get<bool>("solver.expand_level_consistent", false);
     o.coarsenWidthRatio = prm.get<double>("solver.coarsen_width_ratio", 0.0);
     o.coarsenWidthRatioFraction = prm.get<double>("solver.coarsen_width_ratio_fraction", 0.0);
+    o.coarsenMaxAreaChange = prm.get<double>("solver.coarsen_max_area_change", 0.0);
     o.conservativeCake = o.conservativeCake || o.majorityCoarsen;
     o.forceLimit = prm.get<double>("solver.force_limit", 0.0);
     o.conservative = prm.get<bool>("solver.conservative_propagation", false);
@@ -3499,6 +3500,19 @@ Fracture::coarseningKeepsWidths_(const RegularTrimesh& mesh,
         }
     }
     return mixed <= opt.coarsenWidthRatioFraction * parents;
+}
+
+// Relative area change from coarsening `mesh` one level as expand_to_criterion does;
+// a coarse cell has four times the area of a fine one.
+double
+Fracture::coarseningAreaChange_(const RegularTrimesh& mesh, const PropagationOptions& opt)
+{
+    if (mesh.numCells() == 0) {
+        return 0.0;
+    }
+    auto coarse = mesh.coarsen(true, opt.majorityCoarsen);
+    coarse.removeSawtooths();
+    return std::abs(4.0 * coarse.numCells() / mesh.numCells() - 1.0);
 }
 
 bool
