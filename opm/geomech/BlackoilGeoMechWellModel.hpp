@@ -22,6 +22,8 @@
 #include <opm/simulators/wells/BlackoilWellModel.hpp>
 #include <opm/common/OpmLog/OpmLog.hpp>
 #include <functional>
+#include <set>
+#include <string>
 #include <sstream>
 #include <utility>
 namespace Opm
@@ -114,9 +116,23 @@ public:
                 }
             }
         }
+        // the container is rebuilt mid-step when fracture perforations change
+        for (auto& wellPtr : this->well_container_) {
+            wellPtr->setControlFrozen(controlFrozenWells_.count(wellPtr->name()) > 0);
+        }
     };
+
+    /// Wells whose control only the well-local solve may switch (see WellInterfaceGeneric::setControlFrozen).
+    void setControlFrozenWells(std::set<std::string> names)
+    {
+        controlFrozenWells_ = std::move(names);
+        for (auto& wellPtr : this->well_container_) {
+            wellPtr->setControlFrozen(controlFrozenWells_.count(wellPtr->name()) > 0);
+        }
+    }
 
 private:
     std::function<void()> endTimeStepHook_;
+    std::set<std::string> controlFrozenWells_{};
 };
 } // namespace Opm

@@ -18,8 +18,12 @@
 */
 
 #pragma once
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <set>
+#include <string>
 #include <opm/common/ErrorMacros.hpp>
 #include <fmt/format.h>
 #include <opm/common/Exceptions.hpp>
@@ -79,8 +83,28 @@ namespace Opm
             auto& problem = this->simulator_.problem();
             const PropertyTree& prm = problem.getGeoMechParam();
             const auto mode = prm.get<std::string>("solver.well_local_solve", "none");
-            if (mode == "none" || problem.iterationContext().inLocalSolve()
-                || problem.iterationContext().iteration() < 1) {
+            if (mode == "none" || problem.iterationContext().inLocalSolve()) {
+                return;
+            }
+            // Opt-in: the local solve owns the control of wells with fracture cells, so the
+            // switch is made with well and fracture coupled and the global Newton does not undo it.
+            const bool switchControls = prm.get<bool>("solver.well_local_switch_controls", false);
+            const int maxSwitches = prm.get<int>("solver.well_local_max_switches", 2);
+            const auto* aux = problem.fractureAuxCells();
+            if (switchControls) {
+                // refreshed every iteration: fracture cells may be bound after the first one
+                if (problem.iterationContext().iteration() < 1) {
+                    localSwitches_.clear();
+                }
+                std::set<std::string> frozen;
+                for (const auto& well : problem.wellModel().wellContainer()) {
+                    if (aux != nullptr && !aux->wellPerforations(well->name()).empty()) {
+                        frozen.insert(well->name());
+                    }
+                }
+                problem.wellModel().setControlFrozenWells(std::move(frozen));
+            }
+            if (problem.iterationContext().iteration() < 1) {
                 return;
             }
             using Solver = WellLocalSolver<TypeTag>;
@@ -92,19 +116,28 @@ namespace Opm
             settings.innerWellIterations =
                 prm.get<bool>("solver.well_local_inner_well_iterations", false);
             Solver solver(this->simulator_);
-            const auto* aux = problem.fractureAuxCells();
             for (const auto& well : problem.wellModel().wellContainer()) {
                 const auto domain = solver.buildDomain(well->name(), aux, settings);
                 if (domain.cells.empty() || (mode == "fractured" && domain.numAux == 0)) {
                     continue;
                 }
+                auto& used = localSwitches_[well->name()];
+                settings.maxSwitches = (switchControls && well->controlFrozen())
+                    ? std::max(0, maxSwitches - used) : 0;
                 const auto rep = solver.solve(domain, timer.currentStepLength(), settings);
+                if (!rep.rolledBack) {
+                    used += rep.switches;
+                }
+                // an unconverged local solve has not decided the control: the global Newton may
+                if (!rep.converged) {
+                    well->setControlFrozen(false);
+                }
                 if (settings.verbosity > 0 || !rep.converged) {
                     OpmLog::info(fmt::format("WellLocalSolver {}: {} cells ({} fracture), {} iterations, "
-                                             "residual {:.3e} -> {:.3e}, bhp {:.4f} bar, {}",
+                                             "residual {:.3e} -> {:.3e}, bhp {:.4f} bar, {} switches, {}",
                                              well->name(), domain.cells.size(), domain.numAux,
                                              rep.iterations, rep.residual0, rep.residual,
-                                             rep.bhp / 1e5,
+                                             rep.bhp / 1e5, rep.switches,
                                              rep.converged ? "converged" : "not converged"));
                 }
             }
@@ -698,5 +731,6 @@ namespace Opm
         double postsolve_cut_step_start_{-1.0};
         int postsolve_cuts_this_step_{0};
         int postsolve_cuts_total_{0};
+        std::map<std::string, int> localSwitches_{}; // per well, this step attempt
     };
 }
