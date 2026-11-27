@@ -53,11 +53,13 @@
 #include <opm/simulators/flow/Transmissibility.hpp>
 #include <opm/simulators/linalg/PropertyTree.hpp>
 #include <opm/simulators/utils/MPIPacker.hpp>
+#include <opm/simulators/utils/NonRetryableError.hpp>
 #include <opm/simulators/utils/ParallelCommunication.hpp>
 #include <opm/simulators/wells/RuntimePerforation.hpp>
 
 #include <array>
 #include <cmath>
+#include <optional>
 #include <cstddef>
 #include <fstream>
 #include <functional>
@@ -126,6 +128,12 @@ namespace Opm{
         bool partitionClipWarned_ = false;
         bool embeddedHoldOuterLoop_ = false;
         int embeddedPendingRounds_ = 0; // per step, see takeEmbeddedPendingRound()
+        // see checkEmbeddedOpening_()
+        std::optional<std::set<std::string>> openWellsAtStepEnd_{};
+        std::string embeddedOpenedWell_{};
+        double embeddedOpenedTime_ = -1.0;
+        int embeddedOpenedTries_ = 0;
+        int embeddedOpenMaxTries_ = 3;
 
         // Same well rebuild as at the step boundary, for perforations re-registered mid-step.
         void rebuildWellsAroundFracture_()
@@ -258,6 +266,7 @@ namespace Opm{
             embeddedCellDump_ = prm.get<int>("solver.embedded_cell_dump", 0);
             embeddedInventoryLog_ = prm.get<bool>("solver.embedded_inventory_log", false);
             embeddedLeakoffReport_ = prm.get<bool>("solver.embedded_leakoff_report", false);
+            embeddedOpenMaxTries_ = prm.get<int>("solver.embedded_open_max_tries", 3);
 
             // Aperture floor for cell volume and cubic-law transmissibility; not
             // config.min_width, which may be zero and would leave a zero oil row.
@@ -1124,6 +1133,50 @@ namespace Opm{
             }
             OPM_END_PARALLEL_TRY_CATCH("Begin time step geomech failed:",this->simulator().vanguard().grid().comm());
             this->emptyFractureLogger();
+            this->checkEmbeddedOpening_();
+        }
+
+        std::set<std::string> openWells_() const
+        {
+            std::set<std::string> open;
+            const auto& ws = this->wellModel_.wellState();
+            for (std::size_t w = 0; w < ws.size(); ++w) {
+                if (ws[w].status == ::Opm::WellStatus::OPEN) {
+                    open.insert(ws.name(w));
+                }
+            }
+            return open;
+        }
+
+        // A well that opens onto an embedded fracture can diverge from the first Newton
+        // update; stop with a clear message instead of chopping to the minimum step.
+        void checkEmbeddedOpening_()
+        {
+            if ((fractureAuxCells_ == nullptr) || !this->geoMechModel().fractureModelActive()
+                || embeddedOpenMaxTries_ <= 0 || !openWellsAtStepEnd_.has_value()) {
+                return;
+            }
+            const double t = this->simulator().time();
+            if (!embeddedOpenedWell_.empty() && t == embeddedOpenedTime_) {
+                if (++embeddedOpenedTries_ > embeddedOpenMaxTries_) {
+                    throw NonRetryableError(fmt::format(
+                        "Well {} opened onto an embedded fracture at report step {} (day {:.4g}) "
+                        "and the step failed {} times. A well opening onto an embedded fracture "
+                        "is not supported yet; stopping (fractureparam.solver.embedded_open_max_tries).",
+                        embeddedOpenedWell_, this->episodeIndex(), t / 86400.0, embeddedOpenMaxTries_));
+                }
+                return;
+            }
+            embeddedOpenedWell_.clear();
+            for (const auto& name : this->openWells_()) {
+                if (openWellsAtStepEnd_->count(name) == 0
+                    && !fractureAuxCells_->wellPerforations(name).empty()) {
+                    embeddedOpenedWell_ = name;
+                    embeddedOpenedTime_ = t;
+                    embeddedOpenedTries_ = 1;
+                    break;
+                }
+            }
         }
         // Thrown before this step's output, so the written results end with the last unclipped step.
         void checkFracturePartition_()
@@ -1177,6 +1230,10 @@ namespace Opm{
         }
 
         void endTimeStep() override{
+            if (fractureAuxCells_ != nullptr) {
+                openWellsAtStepEnd_ = this->openWells_();
+            }
+            embeddedOpenedWell_.clear();
             // the converged state now holds the carried inventory
             std::fill(embeddedInventoryExtra_.begin(), embeddedInventoryExtra_.end(), 0.0);
             // The state the step just converged on is still bound; compare the two
