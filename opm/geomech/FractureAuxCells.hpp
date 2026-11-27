@@ -443,11 +443,7 @@ public:
             }
         }
         const auto& model = this->simulator_.model();
-        for (unsigned slot = 0; slot < this->slotOf_.size() && slot < this->capacity_; ++slot) {
-            const auto [fidx, cell] = this->slotOf_[slot];
-            if (fidx != fractureIdx || !this->active_[slot]) {
-                continue;
-            }
+        auto fill = [&](std::size_t cell, int slot) {
             const auto dof = static_cast<unsigned>(this->localToGlobalDof(slot));
             const auto& fs = model.intensiveQuantities(dof, 0).fluidState();
             p[cell] = getValue(fs.pressure(this->phase_[slot]));
@@ -456,6 +452,26 @@ public:
                 if (FluidSystem::phaseIsActive(phase)) {
                     fields[name][cell] = getValue(fs.saturation(phase));
                 }
+            }
+        };
+        if (this->pieceMode_) {
+            if (fractureIdx < this->pieceSlot_.size()) {
+                const auto& slots = this->pieceSlot_[fractureIdx];
+                for (auto& [name, v] : fields) {
+                    v.assign(slots.size(), nan);
+                }
+                for (std::size_t cell = 0; cell < slots.size(); ++cell) {
+                    if (slots[cell] >= 0) {
+                        fill(cell, slots[cell]);
+                    }
+                }
+            }
+            return fields;
+        }
+        for (unsigned slot = 0; slot < this->slotOf_.size() && slot < this->capacity_; ++slot) {
+            const auto [fidx, cell] = this->slotOf_[slot];
+            if (fidx == fractureIdx && this->active_[slot]) {
+                fill(cell, slot);
             }
         }
         return fields;
