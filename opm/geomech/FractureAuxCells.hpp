@@ -613,6 +613,21 @@ private:
             wallConductionOn_ = prm.template get<bool>("solver.embedded_wall_conduction", true) ? 1 : 0;
             thermalDistance_ = static_cast<Scalar>(
                 prm.template get<double>("solver.embedded_thermal_distance", 0.0));
+            // The conductive flux is lambda*alpha with the reservoir cell's lambda.
+            const auto& fp = this->simulator_.vanguard().eclState().fieldProps();
+            bool anyConductivity = false;
+            for (const auto* kw : {"THCONR", "THCROCK", "THCOIL", "THCGAS", "THCWATER"}) {
+                if (fp.has_double(kw)) {
+                    const auto& v = fp.get_double(kw);
+                    anyConductivity = anyConductivity
+                        || std::any_of(v.begin(), v.end(), [](double x) { return x > 0.0; });
+                }
+            }
+            if (wallConductionOn_ == 1 && !anyConductivity) {
+                OpmLog::warning("Embedded fractures: the deck gives no positive thermal "
+                                "conductivity (THCONR or THC*), so there is no heat conduction "
+                                "between fracture fluid and wall rock.");
+            }
         }
         const auto& dist = fracture.reservoirDistance();
         if (wallConductionOn_ == 0 || area <= 0 || cell >= dist.size()) {
