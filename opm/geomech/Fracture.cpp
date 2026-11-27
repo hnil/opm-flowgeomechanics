@@ -1904,7 +1904,7 @@ Fracture::PropagationOptions::read(const PropertyTree& prm)
     o.coarsenWidthRatio = prm.get<double>("solver.coarsen_width_ratio", 0.0);
     o.coarsenWidthRatioFraction = prm.get<double>("solver.coarsen_width_ratio_fraction", 0.0);
     o.expandFineFront = prm.get<bool>("solver.expand_fine_front", false);
-    o.expandFineFrontMaxCells = prm.get<int>("solver.expand_fine_front_max_cells", 20000);
+    o.expandFineFrontMaxCells = prm.get<int>("solver.expand_fine_front_max_cells", 2000);
     o.conservativeCake = o.conservativeCake || o.majorityCoarsen;
     o.forceLimit = prm.get<double>("solver.force_limit", 0.0);
     o.conservative = prm.get<bool>("solver.conservative_propagation", false);
