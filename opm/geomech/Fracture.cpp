@@ -2854,16 +2854,21 @@ void Fracture::resetFracture()
     bool smooth_boundary = prm_.get<bool>("solver.smooth_boundary", false);
     const int band_rings = prm_.get<int>("solver.band_rings", 1);
     std::vector<CellRef> wsources = well_source_cellref_prev_;
-    const auto tri =
-        trimesh_->createTriangulation(MAX_NUM_COARSENING, wsources, smooth_boundary, numcell_threshold, band_rings);
-    grid_mesh_map_ = tri.fsmap;
     grid_fixed_cells_ = wsources;
-    grid_mesh_level_ = 0;
-    grid_tri_args_ = {MAX_NUM_COARSENING, smooth_boundary, numcell_threshold, band_rings};
     // Restore grid and cell normals (setFractureGrid clears reservoir_map_.cells;
     // they will be repopulated by FractureModel::resetFractures via
     // updateFractureReservoirCells + initReservoirProperties).
-    setFractureGrid(tri);
+    if (!grid_mesh_map_prev_.empty()) {
+        // the checkpointed grid may be a seed grid, built with other arguments
+        rebuildGridForLoad(grid_mesh_map_prev_);
+    } else {
+        const auto tri = trimesh_->createTriangulation(MAX_NUM_COARSENING, wsources, smooth_boundary,
+                                                       numcell_threshold, band_rings);
+        grid_mesh_map_ = tri.fsmap;
+        grid_mesh_level_ = 0;
+        grid_tri_args_ = {MAX_NUM_COARSENING, smooth_boundary, numcell_threshold, band_rings};
+        setFractureGrid(tri);
+    }
     // Restore well source indices from checkpoint
     well_source_cellref_ = well_source_cellref_prev_;
     well_source_         = well_source_prev_;
@@ -3038,8 +3043,13 @@ void Fracture::moveForwardInTime(double dt_last)
         open_area_step_start_ = {-1.0, -1.0};
     }
     perf_pressure_step_start_ = perf_pressure_;
-    // copy current state to "previous" state
+    checkpointState_();
+}
+
+void Fracture::checkpointState_()
+{
     trimesh_prev_ = trimesh_ ? std::make_unique<Opm::RegularTrimesh>(*trimesh_) : nullptr;
+    grid_mesh_map_prev_ = grid_mesh_map_;
     fracture_width_prev_ = fracture_width_;
     fracture_pressure_prev_ = fracture_pressure_;
     filtercake_thikness_prev_ = filtercake_thikness_; // properties of filter cake, if any

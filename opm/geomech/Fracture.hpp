@@ -704,6 +704,7 @@ private:
        int iterations{0};
    };
    void reinitializeTrimeshState_();
+   void checkpointState_();
    FilterCakeSnapshot snapshotFilterCake_(const PropagationOptions& opt) const;
    template <class TypeTag, class Simulator>
    RegridMaps regridTo_(const RegularTrimesh& trimesh, int level, const PropagationOptions& opt,

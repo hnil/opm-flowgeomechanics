@@ -802,6 +802,10 @@ void Fracture::solve(const external::cvf::ref<external::cvf::BoundingBoxTree>& c
             }
         }
         last_solve_stats_.fractures_solved = 1;
+        if (!trimesh_prev_) {
+            // first solve of a new fracture: resetFracture needs a state to go back to
+            checkpointState_();
+        }
     OPM_TIMEBLOCK(SolveFracture);
     {
         OpmLog::debug("Solve Fracture Pressure using Iterative Fracture with Trimesh Propagation");
