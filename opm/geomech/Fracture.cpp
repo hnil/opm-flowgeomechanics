@@ -2834,6 +2834,14 @@ void Fracture::finishReset()
     }
 }
 
+bool Fracture::stateMatchesGrid() const
+{
+    const std::size_t nc = numFractureCells();
+    return fracture_width_.size() == nc && filtercake_thikness_.size() == nc
+        && reservoir_map_.cells.size() == nc
+        && fracture_pressure_.size() == nc + static_cast<std::size_t>(numWellEquations());
+}
+
 void Fracture::resetFracture()
 {
     reset_pending_ = true;

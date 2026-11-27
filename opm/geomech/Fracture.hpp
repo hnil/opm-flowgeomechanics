@@ -560,6 +560,8 @@ public:
     bool onsetHoldActive() const;
     double filterCakeVolume() const;
     void resetFracture();
+    // false when an interrupted regrid left per-cell state sized for another grid
+    bool stateMatchesGrid() const;
     // after resetFracture and the reservoir-cell update: rebuild well sources and pressure matrix if the grid changed
     void finishReset();
     void moveForwardInTime(double dt_last = -1.0);
