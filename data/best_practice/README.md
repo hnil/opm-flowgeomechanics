@@ -94,12 +94,12 @@ ones are in `opm/geomech/BuiltinFractureParams.cpp`:
 | alias | method | equivalent file here |
 |---|---|---|
 | `sequential_implicit` | SeqMechFrac | `seq_record.json` — **the default for SeqMechFrac** |
-| `standard` | PostSolve | `postsolve_record.json` — **the default for PostSolve** |
+| `standard` | PostSolve | = `standard_legacy` — **the default for PostSolve** (`postsolve_record` starts fractures late on the box and Reveal decks) |
 | `seq_fast` | SeqMechFrac, FB contact | `seq_fast.json` (= `seq_record` without staged keep-C) |
 | `postsolve_nocap` | PostSolve, no area cap, pressure-target dt | `postsolve_nocap.json` — cheap long runs on rate-controlled wells; not for BHP control (see below) |
 | `seq_record`, `postsolve_record` | | the files of the same name |
 | `sequential_implicit_legacy` | SeqMechFrac (implicit_flow) | ≈ `seq_implicit_bhp.json`; what `sequential_implicit` gave before 2026-11-25 |
-| `standard_legacy` | PostSolve | ≈ `postsolve.json` (both use `vem_stability_choice=1`); what `standard` gave before 2026-11-25 |
+| `standard_legacy` | PostSolve | the compiled-in legacy set (growth cap `area_change_fac` 3, `dt_limit` 0.1); not `postsolve.json`, which has 1.2 and 10 |
 
 Run flags that belong to them: `seq_fast` with `--linear-solver-mech=mech_lines.json
 --solver-max-time-step-in-days=5 --save-step=last`; `postsolve_nocap` with
@@ -109,7 +109,7 @@ fracture solve can run to the model edge. Use `seq_fast` for BHP-controlled inje
 
 ## Presets of record (2026-11-25)
 
-Compiled in as the aliases `sequential_implicit` and `standard`.
+Compiled in as the alias `sequential_implicit` (`seq_record`) and as `postsolve_record`. `standard` is the legacy PostSolve set (2026-11-27).
 
 | file | = | note |
 |---|---|---|

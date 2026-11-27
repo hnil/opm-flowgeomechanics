@@ -322,14 +322,11 @@ const char* presetJson(const std::string& name)
     return nullptr;
 }
 
-// the default alias of each solve mode names its preset of record
+// "standard" stays the legacy PostSolve set: postsolve_record starts fractures late
 std::string aliasPreset(const std::string& name)
 {
     if (name == "sequential_implicit") {
         return "seq_record";
-    }
-    if (name == "standard") {
-        return "postsolve_record";
     }
     return name;
 }
@@ -337,13 +334,13 @@ std::string aliasPreset(const std::string& name)
 
 bool isBuiltinFractureParamAlias(const std::string& filename)
 {
-    return filename == "standard_legacy" || filename == "sequential_implicit_legacy"
+    return filename == "standard" || filename == "standard_legacy" || filename == "sequential_implicit_legacy"
         || presetJson(aliasPreset(filename)) != nullptr;
 }
 
 Opm::PropertyTree builtinFractureParam(const std::string& filename)
 {
-    if (filename == "standard_legacy") {
+    if (filename == "standard" || filename == "standard_legacy") {
         return Opm::PropertyTree::fromJsonString(standardFractureParamJson());
     }
 
