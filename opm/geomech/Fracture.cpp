@@ -836,6 +836,11 @@ Fracture::writemulti(double time) const
         vtkwriter.addCellData(flow_width, "FlowWidth");
         vtkwriter.addCellData(K1, "stressIntensityK1");
     }
+    for (const auto& [name, values] : extra_output_fields_) {
+        if (values.size() == numFractureCells()) {
+            vtkwriter.addCellData(values, name);
+        }
+    }
     vtkmultiwriter_->endWrite(mesh_);
 };
 

@@ -30,6 +30,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <cmath>
@@ -394,6 +395,49 @@ public:
         }
         return p;
     }
+
+    //! Flow state of one fracture's cells for output, per fracture cell; NaN where a cell has no flow DOF.
+    std::map<std::string, std::vector<double>> cellOutputFields(std::size_t fractureIdx) const
+    {
+        std::size_t n = 0;
+        for (unsigned slot = 0; slot < this->slotOf_.size() && slot < this->capacity_; ++slot) {
+            const auto [fidx, cell] = this->slotOf_[slot];
+            if (fidx == fractureIdx) {
+                n = std::max(n, static_cast<std::size_t>(cell) + 1);
+            }
+        }
+        const double nan = std::numeric_limits<double>::quiet_NaN();
+        std::map<std::string, std::vector<double>> fields;
+        auto& p = fields["AuxPressure"];
+        auto& t = fields["AuxTemperature"];
+        p.assign(n, nan);
+        t.assign(n, nan);
+        const std::array<std::pair<unsigned, const char*>, 3> sat {{
+            {FluidSystem::waterPhaseIdx, "AuxSw"}, {FluidSystem::oilPhaseIdx, "AuxSo"}, {FluidSystem::gasPhaseIdx, "AuxSg"}}};
+        for (const auto& [phase, name] : sat) {
+            if (FluidSystem::phaseIsActive(phase)) {
+                fields[name].assign(n, nan);
+            }
+        }
+        const auto& model = this->simulator_.model();
+        for (unsigned slot = 0; slot < this->slotOf_.size() && slot < this->capacity_; ++slot) {
+            const auto [fidx, cell] = this->slotOf_[slot];
+            if (fidx != fractureIdx || !this->active_[slot]) {
+                continue;
+            }
+            const auto dof = static_cast<unsigned>(this->localToGlobalDof(slot));
+            const auto& fs = model.intensiveQuantities(dof, 0).fluidState();
+            p[cell] = getValue(fs.pressure(this->phase_[slot]));
+            t[cell] = getValue(fs.temperature(0));
+            for (const auto& [phase, name] : sat) {
+                if (FluidSystem::phaseIsActive(phase)) {
+                    fields[name][cell] = getValue(fs.saturation(phase));
+                }
+            }
+        }
+        return fields;
+    }
+
     /*!
      * \brief Gather what the fracture <-> mechanics coupling blocks are built from.
      *
