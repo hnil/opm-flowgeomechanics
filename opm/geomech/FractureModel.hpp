@@ -94,6 +94,8 @@ public:
     //! Collective: elements that another rank's interior cells contain count as clipped.
     void claimPartitionElements(const Dune::CpGrid& grid);
     std::string partitionClippedReport() const;
+    //! One `--fracture-partition-regions` line per fracture on this rank, its extent times margin.
+    std::string partitionRegionLines(const std::array<int, 3>& dims, double margin) const;
     void resetPartitionClipped();
     //! Fracture cells outside the flow grid take their stress from this mechanics grid.
     void setMechGrid(const Dune::CpGrid& mechGrid)

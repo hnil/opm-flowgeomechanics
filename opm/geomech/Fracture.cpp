@@ -3628,4 +3628,33 @@ Fracture::assembleFractureMatrix() const
 template void Fracture::assignGeoMechWellState(PerfData<float>& perfData) const;
 template void Fracture::assignGeoMechWellState(PerfData<double>& perfData) const;
 
+std::array<double, 5>
+Fracture::planeExtent() const
+{
+    const auto& n = naxis_[2];
+    Point3D t {n[1], -n[0], 0.0};
+    const bool vertical = t.two_norm() > 1e-6;
+    if (vertical) {
+        t /= t.two_norm();
+    }
+    const Point3D b = crossProduct(n, t);
+    std::array<double, 5> e {0.0, 0.0, 0.0, 0.0, 0.0};
+    for (int elemIdx = 0; elemIdx < static_cast<int>(mesh_.numCells()); ++elemIdx) {
+        const auto& c = mesh_.cellCentroid(elemIdx);
+        Point3D d {c[0], c[1], c[2]};
+        d -= origo_;
+        if (vertical) {
+            e[0] = std::max(e[0], -(t * d));
+            e[1] = std::max(e[1], t * d);
+            e[2] = std::max(e[2], -(b * d));
+            e[3] = std::max(e[3], b * d);
+        } else {
+            const double r = std::hypot(d[0], d[1]);
+            e[0] = e[1] = std::max(e[0], r);
+        }
+        e[4] = std::max(e[4], std::abs(n * d));
+    }
+    return e;
+}
+
 } // namespace Opm

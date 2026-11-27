@@ -370,6 +370,9 @@ public:
     const std::vector<std::array<double, 3>>& unclaimedCentroids() const { return unclaimed_; }
     void addPartitionClipped(int n) { partition_clipped_ += n; }
     void resetPartitionClipped() { partition_clipped_ = 0; unclaimed_.clear(); }
+    //! Element-centroid extent from the origin: {strike-, strike+, dip-, dip+, |normal|}, with
+    //! strike = n x e_z and dip = n x strike (lateral radius as strike for a horizontal plane).
+    std::array<double, 5> planeExtent() const;
 
     //! Leak-off coefficient per fracture cell.  Includes the reservoir mobility.
     const std::vector<double>& leakOf() const { return leakof_; }
