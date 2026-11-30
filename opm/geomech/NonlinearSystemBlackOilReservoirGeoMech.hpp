@@ -339,9 +339,12 @@ namespace Opm
                     OPM_THROW_NOLOG(NumericalProblem, "PostSolve: retrying the step sequentially");
                 }
             }
-            const bool mech_bad = prm.get<bool>("solver.unconverged_mech_dt_cut", false)
-                && comm.max(result.mech_converged ? 0 : 1) > 0;
+            const bool mech_unconverged = comm.max(result.mech_converged ? 0 : 1) > 0;
+            const bool mech_bad = prm.get<bool>("solver.unconverged_mech_dt_cut", false) && mech_unconverged;
             if (!fracture_bad && !mech_bad && !flipped) {
+                if (mech_unconverged) {
+                    geomech.keepUnconvergedMech("PostSolve");
+                }
                 return;
             }
             const double step_start = timer.simulationTimeElapsed();
@@ -359,6 +362,9 @@ namespace Opm
                                             "(dt {:.4g} days) - accepting the step",
                                             what, postsolve_cuts_this_step_,
                                             timer.currentStepLength() / 86400.0));
+                if (mech_unconverged) {
+                    geomech.keepUnconvergedMech("PostSolve");
+                }
                 return;
             }
             ++postsolve_cuts_this_step_;

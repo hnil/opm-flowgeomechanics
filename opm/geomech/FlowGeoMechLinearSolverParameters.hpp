@@ -44,7 +44,11 @@ struct LinearSolverMechVerbosity{
 };
 
 struct LinearSolverMech{
-    static constexpr auto value = "ilu0";
+    static constexpr auto value = "mech_lines";
+};
+
+struct MechMaxUnconvergedSolves {
+    static constexpr int value = 0;
 };
 
 struct LinearSolverMechPrintJsonDefinition {
@@ -73,10 +77,17 @@ namespace Opm {
         template <class TypeTag>
         static void registerParameters()
         {
-          Parameters::Register< Parameters::LinearSolverMechReduction>("The minimum reduction of the residual which the linear solver must achieve");
-          Parameters::Register< Parameters::LinearSolverMechMaxIter>("The maximum number of iterations of the linear solver");
-          Parameters::Register< Parameters::LinearSolverMechVerbosity>("The verbosity level of the linear solver (0: off, 2: all)");
-          Parameters::Register< Parameters::LinearSolverMech>("Configuration of solver. Valid options are: ilu0 (default), amg or umfpack. Alternatively, you can request a configuration to be read from a JSON file by giving the filename here, ending with '.json.'");
+          Parameters::Register< Parameters::LinearSolverMechReduction>("The minimum reduction of the residual which the mechanics linear solver must achieve. "
+                                                                     "Used by ilu0, amg and umfpack only; mech_lines and JSON files set their own tol");
+          Parameters::Register< Parameters::LinearSolverMechMaxIter>("The maximum number of iterations of the mechanics linear solver. "
+                                                                   "Used by ilu0, amg and umfpack only; mech_lines and JSON files set their own maxiter");
+          Parameters::Register< Parameters::LinearSolverMechVerbosity>("The verbosity level of the mechanics linear solver (0: off, 2: all). "
+                                                                     "Used by ilu0, amg and umfpack only; mech_lines and JSON files set their own verbosity");
+          Parameters::Register< Parameters::LinearSolverMech>("Mechanics linear solver: mech_lines (default; CG with line/plane blocks, multiplicative "
+                                                         "on up to 2 ranks, additive Chebyshev degree 3 on more, ILU0 inner without HYPRE), "
+                                                         "ilu0, amg, umfpack, or a JSON file ending in '.json'");
+          Parameters::Register< Parameters::MechMaxUnconvergedSolves>("Number of unconverged mechanics solves the run may continue on "
+                                                                    "(where the time step cannot be cut); one more stops the run. -1: no limit");
           Parameters::Register< Parameters::LinearSolverMechPrintJsonDefinition>("Write the JSON definition of the linear solver setup to the DBG file.");
         }
 
@@ -87,7 +98,7 @@ namespace Opm {
         {
             linear_solver_reduction_  = 1e-6;
             linear_solver_maxiter_    = 200;
-            linsolver_                = "ilu0";
+            linsolver_                = "mech_lines";
         }
     };
 

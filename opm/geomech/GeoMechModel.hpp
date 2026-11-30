@@ -23,6 +23,7 @@
 #include <opm/material/densead/Evaluation.hpp>
 #include <opm/material/densead/Math.hpp>
 #include <opm/geomech/VemElasticitySolver.hpp>
+#include <opm/geomech/BuiltinMechSolver.hpp>
 
 #include <opm/geomech/FlowGeoMechLinearSolverParameters.hpp>
 #include <opm/geomech/FractureMechHost.hpp>
@@ -32,6 +33,7 @@
 #include <opm/geomech/MechOptions.hpp>
 #include <opm/simulators/linalg/WriteSystemMatrixHelper.hpp>
 #include <opm/simulators/utils/DeferredLoggingErrorHelpers.hpp>
+#include <opm/simulators/utils/NonRetryableError.hpp>
 
 #include <opm/input/eclipse/Schedule/Schedule.hpp>
 
@@ -324,7 +326,7 @@ namespace Opm{
         //! PostSolve inside the step's retry scope, so the caller can still reject the step.
         PostSolveResult solveGeoMechAndFractureInStep(){
             solved_in_step_ = true;
-            return this->solveGeoMechAndFracture();
+            return this->solveGeoMechAndFracture(/*caller_may_reject*/ true);
         }
         //! solver.postsolve_mech_interval: "step" (default) or "report", which
         //! solves mechanics only on the last substep of a report step.
@@ -337,15 +339,13 @@ namespace Opm{
                 OPM_THROW(std::invalid_argument, "solver.postsolve_mech_interval must be 'step' or 'report'");
             return simulator_.episodeWillBeOver();
         }
-        PostSolveResult solveGeoMechAndFracture(){
+        PostSolveResult solveGeoMechAndFracture(bool caller_may_reject = false){
             PostSolveResult result;
             const auto& problem = simulator_.problem();
             if (this->mechSolveDueAtStepEnd_()) {
                 result.mech_converged = this->solveGeomechanics().converged;
-                if (!result.mech_converged && simulator_.gridView().comm().rank() == 0) {
-                    OpmLog::warning(fmt::format("End-of-step mechanical solve not converged "
-                                                "({} unconverged mechanical solves so far)",
-                                                num_mech_unconverged_));
+                if (!result.mech_converged && !caller_may_reject) {
+                    this->keepUnconvergedMech("End-of-step");
                 }
             }
             // the joint solve owns the fractures: growth only on a converged per-well state
@@ -593,7 +593,9 @@ namespace Opm{
                 OPM_END_PARALLEL_TRY_CATCH("Mechanics assembly failed: ", simulator_.vanguard().grid().comm());
                 FlowLinearSolverParametersGeoMech p;
                 p.init<TypeTag>();
-                PropertyTree prm = setupPropertyTree(p, true, true);
+                PropertyTree prm = Detail::isBuiltinMechSolverAlias(p.linsolver_)
+                    ? Detail::builtinMechSolver(p.linsolver_, this->mechGrid().comm().size())
+                    : setupPropertyTree(p, true, true);
                 if (p.linear_solver_print_json_definition_) {
                     if(simulator_.gridView().comm().rank() == 0){
                         std::ostringstream os;
@@ -741,6 +743,22 @@ namespace Opm{
             return result;
         }
         int numMechUnconverged() const { return num_mech_unconverged_; }
+
+        //! Collective: the caller keeps an unconverged displacement (converged flags are rank-reduced).
+        void keepUnconvergedMech(const std::string& where)
+        {
+            ++num_mech_unconverged_kept_;
+            const int max_kept = Parameters::Get<Parameters::MechMaxUnconvergedSolves>();
+            const auto msg = fmt::format("{} mechanical solve not converged ({} kept so far, "
+                                         "--mech-max-unconverged-solves={})",
+                                         where, num_mech_unconverged_kept_, max_kept);
+            if (max_kept >= 0 && num_mech_unconverged_kept_ > max_kept) {
+                OPM_THROW(NonRetryableError, msg + "; stopping");
+            }
+            if (simulator_.gridView().comm().rank() == 0) {
+                OpmLog::error(msg + "; continuing on the unconverged displacement");
+            }
+        }
 
         //! The operators and the preconditioner are not saved: the first solve after a
         //! load assembles them and sets up this run's linear solver.
@@ -1201,6 +1219,7 @@ namespace Opm{
         std::optional<double> assembledGravity_; // body force of the assembled matrix
         int num_mech_solves_{0};
         int num_mech_unconverged_{0};
+        int num_mech_unconverged_kept_{0};
         bool solved_in_step_{false};
         bool seq_fallback_{false};
         bool return_hold_set_{false};

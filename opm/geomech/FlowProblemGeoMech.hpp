@@ -918,7 +918,9 @@ namespace Opm{
         }
 
         void initializeStressFromMechSolve() override{
-            geoMechModel_.solveGeomechanics(/*use_body_force*/ true, /*relative_solve*/ false);
+            if (!geoMechModel_.solveGeomechanics(/*use_body_force*/ true, /*relative_solve*/ false).converged) {
+                geoMechModel_.keepUnconvergedMech("Initial-stress");
+            }
             for (size_t i = 0; i < this->initstress_.size(); ++i) {
                 this->initstress_[i] = geoMechModel_.stress(i);
             }
