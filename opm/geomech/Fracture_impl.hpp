@@ -1148,6 +1148,7 @@ Fracture::serializeState(Serializer& serializer)
     serializer(external_pressure_);
     serializer(external_cell_mask_);
     serializer(flow_state_donor_);
+    serializer(flow_state_weights_);
     serializer(flow_state_remapped_);
     serializer(cell_last_toggle_iter_);
     serializer(current_solve_iter_);

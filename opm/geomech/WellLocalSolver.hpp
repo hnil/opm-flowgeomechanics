@@ -250,6 +250,8 @@ public:
          * local solve converge at all.  Measure it rather than assume.
          */
         bool innerWellIterations = false;
+        //! Control switches the local solve may make (individual constraints only).
+        int maxSwitches = 0;
         int verbosity = 0;
     };
 
@@ -268,6 +270,8 @@ public:
         //! The well's bottom-hole pressure the local solve ended on [Pa]: what
         //! the well and its fracture cells agree on with the reservoir frozen.
         double bhp = 0.0;
+        int switches = 0;
+        bool rolledBack = false;
     };
 
     explicit WellLocalSolver(Simulator& simulator)
@@ -493,10 +497,29 @@ public:
         rep.residual0 = rnorm;
         if (!std::isfinite(rnorm)) {
             rollback();
+            rep.rolledBack = true;
             return rep;
         }
 
         for (int it = 0; it < settings.maxIter; ++it) {
+            // The control is decided here, against the fracture cells of this iterate;
+            // the caller freezes it for the global Newton.
+            if (rep.switches < settings.maxSwitches) {
+                const bool frozen = well.controlFrozen();
+                well.setControlFrozen(false);
+                const bool changed = well.updateWellControl(simulator_,
+                                                            WellInterface<TypeTag>::IndividualOrGroup::Individual,
+                                                            wellModel.groupStateHelper(),
+                                                            wellModel.wellState());
+                well.setControlFrozen(frozen);
+                if (changed) {
+                    ++rep.switches;
+                    rnorm = assembleAndMeasure(rmax, wmax);
+                    if (!std::isfinite(rnorm)) {
+                        break;
+                    }
+                }
+            }
             rep.residual = rnorm;
             rep.iterations = it;
             if (settings.verbosity > 0) {
@@ -595,6 +618,7 @@ public:
             // nothing gained: leave the model exactly as it was
             rollback();
             rep.residual = rep.residual0;
+            rep.rolledBack = true;
         }
         // leave the well's cell rates consistent with its final state
         well.assembleWellEq(simulator_, dt, wellModel.groupStateHelper(), wellModel.wellState());

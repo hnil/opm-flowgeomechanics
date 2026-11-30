@@ -56,6 +56,7 @@
 #include <array>
 #include <cmath>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -3082,6 +3083,20 @@ Fracture::composeFlowStateDonor(const std::vector<std::vector<CellRef>>& map1,
     const auto g2g = RegularTrimesh::createGridToGridMap(map1, map2, level, map1_level);
     std::vector<int> donor(map2.size(), -1);
     std::vector<double> best(map2.size(), 0.0);
+    std::vector<std::map<int, double>> weights(map2.size());
+    for (const auto& [i, j, w] : g2g) {
+        if (!flow_state_remapped_) {
+            weights[j][static_cast<int>(i)] += w;
+        } else if (i < flow_state_weights_.size()) {
+            for (const auto& [bound, wb] : flow_state_weights_[i]) {
+                weights[j][bound] += w * wb;
+            }
+        }
+    }
+    flow_state_weights_.assign(map2.size(), {});
+    for (std::size_t j = 0; j < map2.size(); ++j) {
+        flow_state_weights_[j].assign(weights[j].begin(), weights[j].end());
+    }
     for (const auto& [i, j, w] : g2g) {
         if (w > best[j]) {
             best[j] = w;

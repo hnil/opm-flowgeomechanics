@@ -71,6 +71,7 @@ class FractureAuxCells : public FlowAuxCellModule<TypeTag>
     using RateVector = GetPropType<TypeTag, Properties::RateVector>;
     using Indices = GetPropType<TypeTag, Properties::Indices>;
     using PrimaryVariables = GetPropType<TypeTag, Properties::PrimaryVariables>;
+    using EqVector = GetPropType<TypeTag, Properties::EqVector>;
 
     enum { dimWorld = GridView::dimensionworld };
 
@@ -265,6 +266,16 @@ public:
     //! Remapped DOFs of the last bind() and their donor's start-of-step state.
     const std::vector<std::pair<unsigned, PrimaryVariables>>& remappedOldStates() const
     { return this->remappedOld_; }
+
+    //! Start-of-step inventory (storage * volume) per local slot of the current
+    //! binding; read by the next bind() when inventory remapping is on.
+    void setSlotOldInventory(std::vector<EqVector> inventory)
+    { this->slotOldInventory_ = std::move(inventory); }
+
+    //! Remapped DOFs of the last bind() and the overlap-weighted start-of-step
+    //! inventory of their donors (empty unless inventory remapping is on).
+    const std::vector<std::pair<unsigned, EqVector>>& remappedInventory() const
+    { return this->remappedInventory_; }
 
     //! Per fracture: first local slot and cell count of the current binding.
     const std::vector<std::pair<unsigned, std::size_t>>& boundLayout() const
@@ -493,6 +504,10 @@ public:
     //! Carry the cells' flow state across a regrid geometrically instead of by slot.
     void setRemapState(const bool on) { this->remapState_ = on; }
 
+    //! With remapped state: also hand each cell its donors' overlap-weighted inventory.
+    void setRemapInventory(const bool on) { this->remapInventory_ = on; }
+    bool remapInventory() const { return this->remapState_ && this->remapInventory_; }
+
     //! Start newborn cells at the fracture's own pressure instead of the partner rock's.
     void setNewbornOwnPressure(const bool on) { this->newbornPressureMode_ = on; }
 
@@ -598,6 +613,21 @@ private:
             wallConductionOn_ = prm.template get<bool>("solver.embedded_wall_conduction", true) ? 1 : 0;
             thermalDistance_ = static_cast<Scalar>(
                 prm.template get<double>("solver.embedded_thermal_distance", 0.0));
+            // The conductive flux is lambda*alpha with the reservoir cell's lambda.
+            const auto& fp = this->simulator_.vanguard().eclState().fieldProps();
+            bool anyConductivity = false;
+            for (const auto* kw : {"THCONR", "THCROCK", "THCOIL", "THCGAS", "THCWATER"}) {
+                if (fp.has_double(kw)) {
+                    const auto& v = fp.get_double(kw);
+                    anyConductivity = anyConductivity
+                        || std::any_of(v.begin(), v.end(), [](double x) { return x > 0.0; });
+                }
+            }
+            if (wallConductionOn_ == 1 && !anyConductivity) {
+                OpmLog::warning("Embedded fractures: the deck gives no positive thermal "
+                                "conductivity (THCONR or THC*), so there is no heat conduction "
+                                "between fracture fluid and wall rock.");
+            }
         }
         const auto& dist = fracture.reservoirDistance();
         if (wallConductionOn_ == 0 || area <= 0 || cell >= dist.size()) {
@@ -644,6 +674,9 @@ private:
     std::vector<std::pair<unsigned, PrimaryVariables>> remappedOld_{}; // see remappedOldStates()
     std::vector<std::pair<unsigned, std::size_t>> boundLayout_{}; // per fracture: first slot, cells
     bool remapState_{false}; // see setRemapState()
+    bool remapInventory_{false}; // see setRemapInventory()
+    std::vector<EqVector> slotOldInventory_{}; // see setSlotOldInventory()
+    std::vector<std::pair<unsigned, EqVector>> remappedInventory_{}; // see remappedInventory()
     bool newbornPressureMode_{true}; // see setNewbornOwnPressure()
     std::vector<Scalar> newbornPressure_{}; // per slot; negative = use the partner's
     std::vector<Scalar> newbornTemperature_{}; // per slot; negative = use the partner's

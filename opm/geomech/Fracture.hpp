@@ -494,7 +494,15 @@ public:
     //! state it inherits across regrids (-1: none). Only valid if flowStateRemapped().
     const std::vector<int>& flowStateDonor() const { return flow_state_donor_; }
     bool flowStateRemapped() const { return flow_state_remapped_; }
-    void markFlowStateBound() { flow_state_donor_.clear(); flow_state_remapped_ = false; }
+    //! Per cell: (bound cell, fraction of that bound cell's area it covers). Same validity.
+    const std::vector<std::vector<std::pair<int, double>>>& flowStateWeights() const
+    { return flow_state_weights_; }
+    void markFlowStateBound()
+    {
+        flow_state_donor_.clear();
+        flow_state_weights_.clear();
+        flow_state_remapped_ = false;
+    }
     //! Re-solve on the current mesh without growing it (one call, set by the caller).
     void suppressPropagation(bool on) { suppress_propagation_ = on; }
     //! Set the fracture pressure per cell (and the well DOF, if any) from outside
@@ -1034,6 +1042,7 @@ private:
     bool external_pressure_{false}; // see setExternalPressure
     std::vector<char> external_cell_mask_; // per cell: pressure pinned from outside
     std::vector<int> flow_state_donor_; // see flowStateDonor()
+    std::vector<std::vector<std::pair<int, double>>> flow_state_weights_; // see flowStateWeights()
     bool flow_state_remapped_{false};
     //! Nonlinear iteration at which each cell last flipped open/closed in the
     //! current solve; the binary active set's analogue of fb_cell_residual_ for
