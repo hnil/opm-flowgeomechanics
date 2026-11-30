@@ -264,7 +264,12 @@ namespace Opm {
                             OpmLog::warning("Fracture solve FAILED for " + fractures[j].name()
                                             + "; solve_failure_policy=" + policy + ", continuing: "
                                             + e.what());
-                            if (warn_restore) {
+                            if (warn_restore || !fractures[j].stateMatchesGrid()) {
+                                if (!warn_restore) {
+                                    OpmLog::warning("Fracture " + fractures[j].name()
+                                                    + ": the failed solve left its state off the grid,"
+                                                      " restoring the step-start state");
+                                }
                                 fractures[j].resetFracture();
                                 any_restored = true;
                             }

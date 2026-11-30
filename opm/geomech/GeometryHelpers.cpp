@@ -22,6 +22,10 @@
 #include "GeometryHelpers.hpp"
 #include <opm/geomech/CgalHelper.hpp>
 #include <opm/common/OpmLog/OpmLog.hpp>
+
+#include <CGAL/exceptions.h>
+#include <fmt/format.h>
+
 namespace external
 {
 std::vector<size_t>
@@ -180,8 +184,19 @@ cellsOfTri(std::vector<int>& cells,
                 hex_corners.push_back(tmp);
             }
         }
-        const double area = fast_area ? area_of_intersection_fast(hex_corners, tri_corners)
-                                      : area_of_intersection(hex_corners, tri_corners);
+        double area = 0.0;
+        if (fast_area) {
+            area = area_of_intersection_fast(hex_corners, tri_corners);
+        } else {
+            try {
+                area = area_of_intersection(hex_corners, tri_corners);
+            } catch (const CGAL::Failure_exception& e) {
+                // the exact clip rejects a self-overlapping cross-section that round-off can produce
+                Opm::OpmLog::debug(fmt::format("cellsOfTri: CGAL failed on cell {}, using the double clip: {}",
+                                               cell, e.expression()));
+                area = area_of_intersection_fast(hex_corners, tri_corners);
+            }
+        }
         if (area > 1e-12) {
             cells.push_back(cell);
             areas.push_back(area);
