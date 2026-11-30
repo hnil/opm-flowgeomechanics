@@ -20,6 +20,8 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
 #include <set>
@@ -482,6 +484,10 @@ namespace Opm
                 report = Parent::nonlinearIteration(timer, nonlinear_solver);
                 os << "Flow solve report converged: " << report.converged;
                 OpmLog::info(os.str());
+                const int cnvAfter = prm.get<int>("solver.cnv_report_after", -1);
+                if (!report.converged && cnvAfter >= 0 && iteration >= cnvAfter) {
+                    this->cnvReport_(timer.currentStepLength());
+                }
             }
             if (this->reconverge_flow_pending_) {
                 if (report.converged) {
@@ -770,6 +776,62 @@ namespace Opm
         }
 
     private:
+        // Diagnostic: the three degrees of freedom with the largest oil-equation CNV
+        // (dt B |R| / pv) and their state; aux cells are those at or above numGridDof.
+        void cnvReport_(const double dt) const
+        {
+            using FluidSystem = GetPropType<TypeTag, Properties::FluidSystem>;
+            using Indices = GetPropType<TypeTag, Properties::Indices>;
+            const auto& model = this->simulator_.model();
+            const auto& residual = model.linearizer().residual();
+            const auto nGrid = model.numGridDof();
+            const auto nTotal = model.numTotalDof();
+            const auto oil = FluidSystem::oilPhaseIdx;
+            if (!FluidSystem::phaseIsActive(oil)) {
+                return;
+            }
+            const unsigned oilComp = FluidSystem::canonicalToActiveCompIdx(
+                FluidSystem::solventComponentIndex(oil));
+            std::vector<std::pair<double, unsigned>> worst;
+            for (unsigned dof = 0; dof < nTotal; ++dof) {
+                const auto& iq = model.intensiveQuantities(dof, 0);
+                const double pv = getValue(iq.porosity()) * model.dofTotalVolume(dof);
+                if (!(pv > 0.0)) {
+                    continue;
+                }
+                const double B = 1.0 / getValue(iq.fluidState().invB(oil));
+                worst.emplace_back(dt * B * std::abs(residual[dof][oilComp]) / pv, dof);
+            }
+            const auto k = std::min<std::size_t>(3, worst.size());
+            std::partial_sort(worst.begin(), worst.begin() + k, worst.end(), std::greater<>());
+            const auto& cartMapper = this->simulator_.vanguard().cartesianIndexMapper();
+            for (std::size_t i = 0; i < k; ++i) {
+                const auto dof = worst[i].second;
+                const auto& iq = model.intensiveQuantities(dof, 0);
+                const auto& fs = iq.fluidState();
+                std::string where = fmt::format("aux dof {}", dof);
+                if (dof < nGrid) {
+                    std::array<int, 3> ijk{};
+                    cartMapper.cartesianCoordinate(dof, ijk);
+                    where = fmt::format("cell {} ({},{},{})", dof, ijk[0] + 1, ijk[1] + 1, ijk[2] + 1);
+                }
+                std::string res;
+                for (unsigned eq = 0; eq < Indices::numEq; ++eq) {
+                    res += fmt::format(" {:.3e}", residual[dof][eq]);
+                }
+                const auto sat = [&](unsigned ph) {
+                    return FluidSystem::phaseIsActive(ph) ? getValue(fs.saturation(ph)) : 0.0;
+                };
+                OpmLog::info(fmt::format(
+                    "CNV-REPORT {}: {} pv {:.4g} m3  CNV(O) {:.3e}  p {:.3f} bar  Sw {:.6f} So {:.6f} "
+                    "Sg {:.6f}  T {:.2f} K  Rs {:.4g}  meaning {}  R[eq]{}",
+                    i, where, getValue(iq.porosity()) * model.dofTotalVolume(dof), worst[i].first,
+                    getValue(fs.pressure(oil)) / 1e5, sat(FluidSystem::waterPhaseIdx), sat(oil),
+                    sat(FluidSystem::gasPhaseIdx), getValue(fs.temperature(0)), getValue(fs.Rs()),
+                    static_cast<int>(model.solution(0)[dof].primaryVarsMeaningGas()), res));
+            }
+        }
+
         double postsolve_cut_step_start_{-1.0};
         int postsolve_cuts_this_step_{0};
         int postsolve_cuts_total_{0};

@@ -35,6 +35,9 @@
 
 #include <sys/resource.h>
 
+#include <array>
+#include <limits>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -273,6 +276,7 @@ inline long peakRssMb()
                 // write first solution in standard format
                 // this may ad some extra output of static variables
                     // hack to get correct number of fracture output
+                    setFractureOutputFields_();
                     fracturemodel_->writemulti(0.0);
             }
         }
@@ -283,6 +287,7 @@ inline long peakRssMb()
                 // write first solution in standard format
                 // this may ad some extra output of static variables
                 double time = simulator_.time();
+                setFractureOutputFields_();
                 fracturemodel_->writemulti(time);
             }
 
@@ -337,6 +342,53 @@ inline long peakRssMb()
         int solvesThisStep() const { return solves_this_step_; }
 
     private:
+        //! Flow state of each fracture's reservoir cells and, for embedded fractures, of its aux cells, for the VTU.
+        void setFractureOutputFields_()
+        {
+            using FluidSystem = GetPropType<TypeTag, Properties::FluidSystem>;
+            const auto& problem = simulator_.problem();
+            const auto& model = simulator_.model();
+            const auto numFlowCells = simulator_.gridView().size(0);
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            const std::array<std::pair<unsigned, const char*>, 3> sat {{
+                {FluidSystem::waterPhaseIdx, "ReservoirSw"},
+                {FluidSystem::oilPhaseIdx, "ReservoirSo"},
+                {FluidSystem::gasPhaseIdx, "ReservoirSg"}}};
+            std::size_t fidx = 0;
+            for (auto& wellFractures : fracturemodel_->wellFractures()) {
+                for (auto& fracture : wellFractures) {
+                    std::map<std::string, std::vector<double>> fields;
+                    const auto& cells = fracture.reservoirCells();
+                    auto& temp = fields["ReservoirTemperature"];
+                    temp.assign(cells.size(), nan);
+                    for (const auto& [phase, name] : sat) {
+                        if (FluidSystem::phaseIsActive(phase)) {
+                            fields[name].assign(cells.size(), nan);
+                        }
+                    }
+                    for (std::size_t i = 0; i < cells.size(); ++i) {
+                        if (cells[i] < 0 || cells[i] >= numFlowCells) {
+                            continue;
+                        }
+                        const auto& fs = model.intensiveQuantities(cells[i], /*timeIdx*/ 0).fluidState();
+                        temp[i] = getValue(fs.temperature(0));
+                        for (const auto& [phase, name] : sat) {
+                            if (FluidSystem::phaseIsActive(phase)) {
+                                fields[name][i] = getValue(fs.saturation(phase));
+                            }
+                        }
+                    }
+                    if constexpr (requires { problem.fractureAuxCells(); }) {
+                        if (const auto* aux = problem.fractureAuxCells(); aux != nullptr && aux->numActive() > 0) {
+                            fields.merge(aux->cellOutputFields(fidx));
+                        }
+                    }
+                    ++fidx;
+                    fracture.setExtraOutputFields(std::move(fields));
+                }
+            }
+        }
+
         Simulator& simulator_;
         int solves_this_step_{0};
         bool include_fracture_contributions_{false};

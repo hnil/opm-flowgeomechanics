@@ -24,9 +24,11 @@
 #include <opm/simulators/utils/NonRetryableError.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 
 namespace Opm {
@@ -35,6 +37,9 @@ template <class TypeTag>
 bool
 FractureAuxCells<TypeTag>::bind(const FractureModel& fractures)
 {
+    if (this->pieceMode_) {
+        return this->bindPieces_(fractures);
+    }
     const auto previousConnections = this->connections_.size();
     const auto previousActive = this->numActive();
 
@@ -431,6 +436,9 @@ template <class TypeTag>
 bool
 FractureAuxCells<TypeTag>::updateValues(const FractureModel& fractures)
 {
+    if (this->pieceMode_) {
+        return this->updatePieceValues_(fractures);
+    }
     if (!this->layoutMatches(fractures)) {
         return false;
     }
@@ -553,6 +561,18 @@ template <class TypeTag>
 bool
 FractureAuxCells<TypeTag>::layoutMatches(const FractureModel& fractures) const
 {
+    if (this->pieceMode_) {
+        std::size_t f = 0;
+        for (const auto& wellFractures : fractures.wellFractures()) {
+            for (const auto& fracture : wellFractures) {
+                if (f >= this->pieceSlot_.size() || fracture.numCells() != this->pieceSlot_[f].size()) {
+                    return false;
+                }
+                ++f;
+            }
+        }
+        return f == this->pieceSlot_.size();
+    }
     // Cell counts per fracture, in binding order, reconstructed from the slot registry.
     std::vector<std::size_t> bound;
     for (const auto& [fractureIdx, cell] : this->slotOf_) {
@@ -586,6 +606,10 @@ FractureAuxCells<TypeTag>::leakoffReport(const FractureModel& fractures) const
         // Reads only the well state, so "is the fracture connected" does not depend on
         // the binding still describing the fracture.
         this->perforationReport();
+        if (this->pieceMode_) {
+            this->pieceReport_(fractures, "leakoff-report");
+            return;
+        }
 
         if (!this->layoutMatches(fractures)) {
             OpmLog::info("LEAKOFF-CHECK skipped: binding layout differs from fracture state");
@@ -792,6 +816,10 @@ FractureAuxCells<TypeTag>::cellDump(const FractureModel& fractures,
     if (nWorst <= 0) {
         return;
     }
+    if (this->pieceMode_) {
+        this->pieceReport_(fractures, where);
+        return;
+    }
     const auto& model = this->simulator_.model();
     const unsigned numGridDof = model.numGridDof();
     const auto offset = static_cast<unsigned>(this->dofOffset());
@@ -985,6 +1013,592 @@ FractureAuxCells<TypeTag>::wellPerforations(const std::string& wellName) const
     return (pos == this->wellPerforations_.end())
         ? std::vector<RuntimePerforation> {}
         : pos->second;
+}
+
+template <class TypeTag>
+struct FractureAuxCells<TypeTag>::PieceBinding
+{
+    struct Slot
+    {
+        unsigned slot;
+        unsigned partner;
+        unsigned phase;
+        Scalar pv;
+        Scalar depth;
+        Scalar pOwn; // area-weighted fracture pressure, <= 0 if unknown
+    };
+    std::vector<Slot> slots;
+    std::vector<Connection> connections;
+    std::map<std::string, std::vector<RuntimePerforation>> perfs;
+    std::map<std::string, std::vector<int>> wellCells;
+    std::vector<std::vector<int>> pieceSlot;
+    std::map<std::tuple<std::size_t, int, int>, unsigned> keySlot;
+};
+
+template <class TypeTag>
+std::optional<typename FractureAuxCells<TypeTag>::PieceBinding>
+FractureAuxCells<TypeTag>::buildPieces_(const FractureModel& fractures, const bool allowNewSlots) const
+{
+    using Vec3 = FractureMesh::Vec3;
+    struct Piece
+    {
+        int rc = -1;
+        Scalar area = 0, pv = 0, depthPv = 0, wArea = 0, pArea = 0, pAreaW = 0;
+        Vec3 centroid = Vec3(0.0);
+        std::map<int, std::array<Scalar, 3>> leak; // reservoir cell -> trans, alphaFrac, alphaRock
+    };
+    struct FracturePieces
+    {
+        const Fracture* fracture = nullptr;
+        std::vector<int> root; // triangle -> piece, -1 none
+        std::vector<Piece> pieces;
+        std::vector<int> roots;
+        std::vector<std::tuple<std::size_t, int, int>> key; // per piece
+        std::vector<int> slot; // per piece
+    };
+
+    // cubic law over the two half transmissibilities, as for the triangles
+    auto pairTrans = [](const Scalar h1, const Scalar t1, const Scalar h2, const Scalar t2) {
+        return static_cast<Scalar>(1.0 / (12.0 / (h1 * h1 * h1 * t1) + 12.0 / (h2 * h2 * h2 * t2)));
+    };
+
+    // Sums of fine-edge half transmissibilities between pieces, each from its piece centroid.
+    auto edgeTrans = [](const FractureMesh& mesh, const std::vector<int>& root,
+                        const std::vector<Piece>& pieces) {
+        std::map<std::pair<int, int>, std::pair<double, double>> ht;
+        for (int t = 0; t < mesh.numCells(); ++t) {
+            const int a = root[t];
+            if (a < 0) {
+                continue;
+            }
+            const auto nbs = mesh.cellNeighbours(t);
+            for (int j = 0; j < static_cast<int>(nbs.size()); ++j) {
+                const int nb = nbs[j];
+                if (nb <= t || root[nb] < 0 || root[nb] == a) {
+                    continue;
+                }
+                const int b = root[nb];
+                const auto& mid = mesh.cellFaceCentroid(t, j);
+                const double len = mesh.cellFaceLength(t, j);
+                auto da = pieces[a].centroid;
+                da -= mid;
+                auto db = pieces[b].centroid;
+                db -= mid;
+                // a centroid on the edge itself (concave piece) must not short-circuit it
+                const double ta = len / std::max(da.two_norm(), 0.01 * len);
+                const double tb = len / std::max(db.two_norm(), 0.01 * len);
+                auto& h = ht[{std::min(a, b), std::max(a, b)}];
+                h.first += (a < b) ? ta : tb;
+                h.second += (a < b) ? tb : ta;
+            }
+        }
+        return ht;
+    };
+
+    std::vector<FracturePieces> all;
+    std::size_t fractureIdx = 0;
+    for (const auto& wellFractures : fractures.wellFractures()) {
+        for (const auto& fracture : wellFractures) {
+            const auto n = fracture.numCells();
+            const auto& mesh = fracture.cellMesh();
+            const auto& rc = fracture.reservoirCells();
+            const auto& leakOf = fracture.leakOf();
+            const auto& leakMobility = fracture.leakoffMobility();
+            const auto& width = fracture.fractureWidth();
+            const auto areas = fracture.cellAreas();
+            const auto depths = fracture.cellDepths();
+            const auto& ownPressure = fracture.fracturePressure();
+
+            if (rc.size() != n || leakOf.size() != n || leakMobility.size() != n
+                || fracture.reservoirMobility().size() != n
+                || static_cast<std::size_t>(width.size()) != n
+                || static_cast<std::size_t>(mesh.numCells()) != n) {
+                OpmLog::info(fmt::format("Embedded fracture flow: fracture state inconsistent "
+                                         "({} cells); keeping the previous binding", n));
+                return std::nullopt;
+            }
+
+            FracturePieces fp;
+            fp.fracture = &fracture;
+            std::vector<int> comp(n, -1);
+            for (std::size_t c = 0; c < n; ++c) {
+                if (comp[c] >= 0 || rc[c] < 0) {
+                    continue;
+                }
+                const int id = static_cast<int>(fp.pieces.size());
+                fp.pieces.emplace_back();
+                auto& P = fp.pieces.back();
+                P.rc = rc[c];
+                std::vector<int> stack {static_cast<int>(c)};
+                comp[c] = id;
+                while (!stack.empty()) {
+                    const int t = stack.back();
+                    stack.pop_back();
+                    const auto a = static_cast<Scalar>(areas[t]);
+                    const auto w = static_cast<Scalar>(width[t][0]);
+                    const auto pv = a * std::max(w, this->minWidth_);
+                    P.area += a;
+                    P.pv += pv;
+                    P.depthPv += pv * static_cast<Scalar>(depths[t]);
+                    P.wArea += a * w;
+                    P.centroid.axpy(a, mesh.cellCentroid(t));
+                    if (static_cast<std::size_t>(ownPressure.size()) == n) {
+                        const double p = ownPressure[t][0];
+                        if (std::isfinite(p) && p > 0.0) {
+                            P.pArea += a * static_cast<Scalar>(p);
+                            P.pAreaW += a;
+                        }
+                    }
+                    auto& L = P.leak[rc[t]];
+                    L[0] += this->leakoffTrans_(fracture, t, leakOf[t], leakMobility[t]);
+                    const auto [alphaFrac, alphaRock] = this->wallConduction_(fracture, t, a, w);
+                    L[1] += alphaFrac;
+                    L[2] += alphaRock;
+                    for (const int nb : mesh.cellNeighbours(t)) {
+                        if (nb >= 0 && comp[nb] < 0 && rc[nb] == rc[t]) {
+                            comp[nb] = id;
+                            stack.push_back(nb);
+                        }
+                    }
+                }
+                if (P.area > 0) {
+                    P.centroid /= P.area;
+                }
+            }
+
+            const auto cubicFloor = static_cast<Scalar>(fracture.cubicLawMinWidth());
+            auto meanW = [&](const Piece& P) {
+                return std::max((P.area > 0) ? P.wArea / P.area : Scalar{0}, cubicFloor);
+            };
+
+            // Lower limit: a small piece joins the neighbour it is best connected to.
+            std::vector<int> parent(fp.pieces.size());
+            std::iota(parent.begin(), parent.end(), 0);
+            auto find = [&](int i) {
+                while (parent[i] != i) {
+                    i = parent[i] = parent[parent[i]];
+                }
+                return i;
+            };
+            fp.root.assign(n, -1);
+            auto rootOfTriangles = [&] {
+                for (std::size_t t = 0; t < n; ++t) {
+                    fp.root[t] = (comp[t] >= 0) ? find(comp[t]) : -1;
+                }
+            };
+            rootOfTriangles();
+            if (this->minPieceFraction_ > 0 && fp.pieces.size() > 1) {
+                std::vector<Scalar> pvs;
+                for (const auto& P : fp.pieces) {
+                    pvs.push_back(P.pv);
+                }
+                std::nth_element(pvs.begin(), pvs.begin() + pvs.size() / 2, pvs.end());
+                const auto threshold = this->minPieceFraction_ * pvs[pvs.size() / 2];
+                std::vector<int> order(fp.pieces.size());
+                std::iota(order.begin(), order.end(), 0);
+                std::stable_sort(order.begin(), order.end(), [&](int a, int b)
+                                 { return fp.pieces[a].pv < fp.pieces[b].pv; });
+                for (const int i : order) {
+                    if (find(i) != i || !(fp.pieces[i].pv < threshold)) {
+                        continue;
+                    }
+                    int best = -1;
+                    Scalar bestT = 0;
+                    for (const auto& [ab, h] : edgeTrans(mesh, fp.root, fp.pieces)) {
+                        if (ab.first != i && ab.second != i) {
+                            continue;
+                        }
+                        const int other = (ab.first == i) ? ab.second : ab.first;
+                        const auto T = pairTrans(meanW(fp.pieces[ab.first]), h.first,
+                                                 meanW(fp.pieces[ab.second]), h.second);
+                        if (T > bestT) {
+                            bestT = T;
+                            best = other;
+                        }
+                    }
+                    if (best < 0) {
+                        continue;
+                    }
+                    auto& S = fp.pieces[i];
+                    auto& R = fp.pieces[best];
+                    const auto areaSum = R.area + S.area;
+                    if (areaSum > 0) {
+                        R.centroid *= R.area / areaSum;
+                        R.centroid.axpy(S.area / areaSum, S.centroid);
+                    }
+                    R.area = areaSum;
+                    R.pv += S.pv;
+                    R.depthPv += S.depthPv;
+                    R.wArea += S.wArea;
+                    R.pArea += S.pArea;
+                    R.pAreaW += S.pAreaW;
+                    for (const auto& [cell, L] : S.leak) {
+                        for (int k = 0; k < 3; ++k) {
+                            R.leak[cell][k] += L[k];
+                        }
+                    }
+                    parent[i] = best;
+                    rootOfTriangles();
+                }
+            }
+
+            // key (fracture, reservoir cell, rank by area within that cell)
+            for (int i = 0; i < static_cast<int>(fp.pieces.size()); ++i) {
+                if (find(i) == i) {
+                    fp.roots.push_back(i);
+                }
+            }
+            fp.key.assign(fp.pieces.size(), {});
+            fp.slot.assign(fp.pieces.size(), -1);
+            std::map<int, std::vector<int>> byCell;
+            for (const int r : fp.roots) {
+                byCell[fp.pieces[r].rc].push_back(r);
+            }
+            for (auto& [cell, list] : byCell) {
+                std::stable_sort(list.begin(), list.end(), [&](int a, int b)
+                                 { return fp.pieces[a].area > fp.pieces[b].area; });
+                for (int k = 0; k < static_cast<int>(list.size()); ++k) {
+                    fp.key[list[k]] = {fractureIdx, cell, k};
+                }
+            }
+            all.push_back(std::move(fp));
+            ++fractureIdx;
+        }
+    }
+
+    // A piece keeps its slot; a new one takes a slot that was dormant in the last binding,
+    // so it never inherits another piece's state.
+    PieceBinding out;
+    std::vector<bool> taken(this->capacity_, false);
+    for (auto& fp : all) {
+        for (const int r : fp.roots) {
+            if (const auto it = this->pieceKeySlot_.find(fp.key[r]); it != this->pieceKeySlot_.end()) {
+                fp.slot[r] = static_cast<int>(it->second);
+                taken[it->second] = true;
+            }
+            else if (!allowNewSlots) {
+                return std::nullopt;
+            }
+        }
+    }
+    unsigned next = 0;
+    std::size_t numPieces = 0;
+    for (auto& fp : all) {
+        numPieces += fp.roots.size();
+        for (const int r : fp.roots) {
+            if (fp.slot[r] >= 0) {
+                continue;
+            }
+            while (next < this->capacity_ && (taken[next] || this->active_[next])) {
+                ++next;
+            }
+            if (next >= this->capacity_) {
+                OPM_THROW(std::runtime_error,
+                          fmt::format("The fracture pieces need more degrees of freedom than were "
+                                      "reserved for them ({} pieces, {} reserved). Raise "
+                                      "fractureparam.solver.embedded_capacity.",
+                                      numPieces, this->capacity_));
+            }
+            fp.slot[r] = static_cast<int>(next);
+            taken[next] = true;
+        }
+    }
+
+    for (auto& fp : all) {
+        const auto& fracture = *fp.fracture;
+        const auto& mesh = fracture.cellMesh();
+        const auto& wellName = fracture.wellInfo().name;
+        const auto cubicFloor = static_cast<Scalar>(fracture.cubicLawMinWidth());
+        auto meanW = [&](const Piece& P) {
+            return std::max((P.area > 0) ? P.wArea / P.area : Scalar{0}, cubicFloor);
+        };
+        auto dof = [&](const int piece) {
+            return static_cast<unsigned>(this->localToGlobalDof(fp.slot[piece]));
+        };
+
+        auto roots = fp.roots;
+        std::sort(roots.begin(), roots.end(), [&](int a, int b) { return fp.slot[a] < fp.slot[b]; });
+        for (const int r : roots) {
+            const auto& P = fp.pieces[r];
+            out.keySlot[fp.key[r]] = static_cast<unsigned>(fp.slot[r]);
+            out.slots.push_back({static_cast<unsigned>(fp.slot[r]), static_cast<unsigned>(P.rc),
+                                 static_cast<unsigned>(fracture.injectedPhaseIdx()), P.pv,
+                                 (P.pv > 0) ? P.depthPv / P.pv : Scalar{0},
+                                 (P.pAreaW > 0) ? P.pArea / P.pAreaW : Scalar{-1}});
+            out.wellCells[wellName].push_back(static_cast<int>(dof(r)));
+            for (const auto& [cell, L] : P.leak) {
+                out.connections.push_back({dof(r), static_cast<unsigned>(cell), L[0], L[1], L[2]});
+            }
+        }
+
+        std::vector<std::tuple<unsigned, unsigned, Scalar>> ff;
+        for (const auto& [ab, h] : edgeTrans(mesh, fp.root, fp.pieces)) {
+            const auto T = pairTrans(meanW(fp.pieces[ab.first]), h.first,
+                                     meanW(fp.pieces[ab.second]), h.second);
+            const auto d1 = dof(ab.first), d2 = dof(ab.second);
+            ff.emplace_back(std::min(d1, d2), std::max(d1, d2), T);
+        }
+        std::sort(ff.begin(), ff.end());
+        for (const auto& [d1, d2, T] : ff) {
+            out.connections.push_back({d1, d2, T, 0.0, 0.0});
+        }
+
+        // perfinj_ summed per piece, in the order the well first meets the pieces
+        auto& perfs = out.perfs[wellName];
+        std::map<int, std::size_t> perfOf;
+        const auto areas = fracture.cellAreas();
+        for (const auto& [cell, wellIndex] : fracture.wellPerforations()) {
+            const int r = fp.root[cell];
+            if (r < 0) {
+                continue;
+            }
+            Scalar ctf = wellIndex;
+            if (this->perfWiMode_ == PerfWiMode::Estimate) {
+                const auto w = this->perfWidth_;
+                const auto re = std::sqrt(static_cast<Scalar>(areas[cell]) / M_PI);
+                const auto lnTerm = std::log(std::max(re / this->perfRw_, Scalar{1.1}));
+                ctf = 2.0 * M_PI * (w * w * w / 12.0) / lnTerm;
+            }
+            if (const auto it = perfOf.find(r); it != perfOf.end()) {
+                perfs[it->second].ctf += ctf;
+                continue;
+            }
+            const auto& P = fp.pieces[r];
+            RuntimePerforation perf;
+            perf.cell = static_cast<int>(dof(r));
+            perf.depth = (P.pv > 0) ? P.depthPv / P.pv : Scalar{0};
+            perf.segment = fracture.wellInfo().segment;
+            perf.ctf = ctf;
+            perfOf[r] = perfs.size();
+            perfs.push_back(perf);
+        }
+
+        std::vector<int> triSlot(fp.root.size(), -1);
+        for (std::size_t t = 0; t < fp.root.size(); ++t) {
+            if (fp.root[t] >= 0) {
+                triSlot[t] = fp.slot[fp.root[t]];
+            }
+        }
+        out.pieceSlot.push_back(std::move(triSlot));
+    }
+    return out;
+}
+
+template <class TypeTag>
+bool
+FractureAuxCells<TypeTag>::bindPieces_(const FractureModel& fractures)
+{
+    auto built = this->buildPieces_(fractures, /*allowNewSlots=*/true);
+    if (!built) {
+        return false;
+    }
+    const auto previousActive = this->numActive();
+    const auto previousPieceSlot = this->pieceSlot_;
+    std::vector<std::pair<unsigned, unsigned>> previousPairs;
+    for (const auto& c : this->connections_) {
+        previousPairs.emplace_back(c.dof1, c.dof2);
+    }
+    const auto wasActive = this->active_;
+    std::fill(this->active_.begin(), this->active_.end(), false);
+    std::fill(this->bulkVolume_.begin(), this->bulkVolume_.end(), 0.0);
+
+    // newborn pieces start at the fracture's pressure shifted to the flow's level
+    const auto& model = this->simulator_.model();
+    Scalar dpSum = 0.0, tSum = 0.0;
+    int nDp = 0, nT = 0;
+    for (const auto& s : built->slots) {
+        if (!wasActive[s.slot]) {
+            continue;
+        }
+        const auto& fs = model.intensiveQuantities(
+            static_cast<unsigned>(this->localToGlobalDof(s.slot)), 0).fluidState();
+        if (s.pOwn > 0) {
+            dpSum += getValue(fs.pressure(FluidSystem::waterPhaseIdx)) - s.pOwn;
+            ++nDp;
+        }
+        if constexpr (getPropValue<TypeTag, Properties::EnableEnergy>()) {
+            tSum += getValue(fs.temperature(0));
+            ++nT;
+        }
+    }
+    const Scalar offset = (nDp > 0) ? dpSum / nDp : Scalar{0};
+    const bool fractureT = this->simulator_.problem().getFractureParam().template get<bool>(
+        "solver.embedded_newborn_fracture_temperature", false);
+    for (const auto& s : built->slots) {
+        this->active_[s.slot] = true;
+        this->bulkVolume_[s.slot] = s.pv;
+        this->depth_[s.slot] = s.depth;
+        this->partner_[s.slot] = s.partner;
+        this->phase_[s.slot] = s.phase;
+        this->newbornPressure_[s.slot] = (s.pOwn > 0) ? s.pOwn + offset : Scalar{-1};
+        this->newbornTemperature_[s.slot] = (fractureT && nT > 0) ? tSum / nT : Scalar{-1};
+    }
+    this->connections_ = std::move(built->connections);
+    this->wellPerforations_ = std::move(built->perfs);
+    this->wellCells_ = std::move(built->wellCells);
+    this->pieceSlot_ = std::move(built->pieceSlot);
+    this->pieceKeySlot_ = std::move(built->keySlot);
+    this->slotOf_.clear();
+    this->boundLayout_.clear();
+
+    auto& solution = this->simulator_.model().solution(/*timeIdx=*/0);
+    auto& solutionOld = this->simulator_.model().solution(/*timeIdx=*/1);
+    this->newbornDofs_.clear();
+    for (unsigned slot = 0; slot < this->capacity_; ++slot) {
+        if (!this->active_[slot] || wasActive[slot]) {
+            continue;
+        }
+        const auto p = this->newbornPressureMode_ ? this->newbornPressure_[slot] : Scalar{-1};
+        this->assignStateFromPartner(solution, slot, /*useCurrentState=*/true, p);
+        this->assignStateFromPartner(solutionOld, slot, /*useCurrentState=*/true, p);
+        const auto dof = static_cast<unsigned>(this->localToGlobalDof(slot));
+        if constexpr (getPropValue<TypeTag, Properties::EnableEnergy>()) {
+            if (this->newbornTemperature_[slot] > 0) {
+                solution[dof][Indices::temperatureIdx] = this->newbornTemperature_[slot];
+                solutionOld[dof][Indices::temperatureIdx] = this->newbornTemperature_[slot];
+            }
+        }
+        this->newbornDofs_.push_back(dof);
+        this->simulator_.model().setDofTotalVolumeOld(dof, this->bulkVolume_[slot]);
+    }
+
+    this->updateBindChange_();
+
+    const auto active = this->numActive();
+    std::size_t numTriangles = 0;
+    for (const auto& ps : this->pieceSlot_) {
+        numTriangles += ps.size();
+    }
+    if (this->simulator_.gridView().comm().rank() == 0) {
+        OpmLog::info(fmt::format("Embedded fracture flow: {} pieces from {} triangles, {} of {} "
+                                 "reserved cells in use, {} connections",
+                                 active, numTriangles, active, this->capacity_,
+                                 this->connections_.size()));
+    }
+
+    std::vector<std::pair<unsigned, unsigned>> pairs;
+    for (const auto& c : this->connections_) {
+        pairs.emplace_back(c.dof1, c.dof2);
+    }
+    // a grown fracture inside the same pieces still needs the flow re-solved on it
+    return (pairs != previousPairs) || (active != previousActive)
+        || (this->pieceSlot_ != previousPieceSlot);
+}
+
+template <class TypeTag>
+bool
+FractureAuxCells<TypeTag>::updatePieceValues_(const FractureModel& fractures)
+{
+    if (!this->layoutMatches(fractures)) {
+        return false;
+    }
+    auto built = this->buildPieces_(fractures, /*allowNewSlots=*/false);
+    if (!built || built->pieceSlot != this->pieceSlot_
+        || built->connections.size() != this->connections_.size()) {
+        return false;
+    }
+    for (std::size_t k = 0; k < this->connections_.size(); ++k) {
+        if (built->connections[k].dof1 != this->connections_[k].dof1
+            || built->connections[k].dof2 != this->connections_[k].dof2) {
+            return false;
+        }
+    }
+    for (const auto& s : built->slots) {
+        this->bulkVolume_[s.slot] = s.pv;
+        this->phase_[s.slot] = s.phase;
+    }
+    this->connections_ = std::move(built->connections);
+    this->wellPerforations_ = std::move(built->perfs);
+    this->updateBindChange_();
+    return true;
+}
+
+template <class TypeTag>
+void
+FractureAuxCells<TypeTag>::updateBindChange_()
+{
+    Scalar totalTrans = 0.0;
+    const auto gridDofLimit = this->simulator_.model().numGridDof();
+    for (const auto& conn : this->connections_) {
+        if (conn.dof1 < gridDofLimit || conn.dof2 < gridDofLimit) {
+            totalTrans += conn.trans;
+        }
+    }
+    Scalar totalPv = 0.0;
+    for (unsigned slot = 0; slot < this->capacity_; ++slot) {
+        totalPv += this->bulkVolume_[slot];
+    }
+    const auto rel = [](const Scalar now, const Scalar before) {
+        if (before <= 0.0) {
+            return (now > 0.0) ? Scalar{1} : Scalar{0};
+        }
+        return std::abs(now - before) / before;
+    };
+    this->lastBindChange_ = std::max(rel(totalTrans, this->lastTotalTrans_),
+                                     rel(totalPv, this->lastTotalPv_));
+    this->lastTotalTrans_ = totalTrans;
+    this->lastTotalPv_ = totalPv;
+}
+
+// Per fracture: piece count and pore volumes, and the flow's piece pressure against the
+// area-weighted pressure of the fracture's own solve (the accepted error of the piece grid).
+template <class TypeTag>
+void
+FractureAuxCells<TypeTag>::pieceReport_(const FractureModel& fractures, const std::string& where) const
+{
+    this->perforationReport();
+    if (!this->layoutMatches(fractures)) {
+        OpmLog::info(fmt::format("PIECE-CHECK [{}] skipped: binding layout differs from "
+                                 "fracture state", where));
+        return;
+    }
+    const auto& model = this->simulator_.model();
+    std::size_t f = 0;
+    for (const auto& wellFractures : fractures.wellFractures()) {
+        for (const auto& fracture : wellFractures) {
+            const auto& ps = this->pieceSlot_[f];
+            const auto areas = fracture.cellAreas();
+            const auto& pOwn = fracture.fracturePressure();
+            std::map<int, std::pair<Scalar, Scalar>> fine; // slot -> sum a p, sum a
+            for (std::size_t t = 0; t < ps.size(); ++t) {
+                if (ps[t] < 0 || t >= static_cast<std::size_t>(pOwn.size())) {
+                    continue;
+                }
+                auto& [ap, a] = fine[ps[t]];
+                ap += static_cast<Scalar>(areas[t] * pOwn[t][0]);
+                a += static_cast<Scalar>(areas[t]);
+            }
+            std::vector<Scalar> pvs;
+            Scalar diffArea = 0.0, areaSum = 0.0, maxDiff = 0.0;
+            int slotAtMax = -1;
+            for (const auto& [slot, s] : fine) {
+                pvs.push_back(this->bulkVolume_[slot]);
+                if (!(s.second > 0)) {
+                    continue;
+                }
+                const auto dof = static_cast<unsigned>(this->localToGlobalDof(slot));
+                const auto pAux = getValue(model.intensiveQuantities(dof, 0).fluidState()
+                                               .pressure(this->phase_[slot]));
+                const auto d = pAux - s.first / s.second;
+                diffArea += d * s.second;
+                areaSum += s.second;
+                if (std::abs(d) > std::abs(maxDiff)) {
+                    maxDiff = d;
+                    slotAtMax = slot;
+                }
+            }
+            std::sort(pvs.begin(), pvs.end());
+            OpmLog::info(fmt::format(
+                "PIECE-CHECK [{}] fracture {}: {} pieces from {} triangles, pv min {:.3g} "
+                "median {:.3g} max {:.3g} m3; flow minus fracture pressure: area mean {:.4g} "
+                "bar, largest {:.4g} bar (slot {})",
+                where, f, pvs.size(), ps.size(),
+                pvs.empty() ? 0.0 : pvs.front(), pvs.empty() ? 0.0 : pvs[pvs.size() / 2],
+                pvs.empty() ? 0.0 : pvs.back(),
+                (areaSum > 0) ? diffArea / areaSum / 1e5 : Scalar{0}, maxDiff / 1e5, slotAtMax));
+            ++f;
+        }
+    }
 }
 
 } // namespace Opm

@@ -279,6 +279,11 @@ public:
     std::string name() const;
     void write(int reportStep = -1) const;
     void writemulti(double time) const;
+    //! Extra per-cell fields for the next writemulti(); a field whose size differs from the mesh is skipped.
+    void setExtraOutputFields(std::map<std::string, std::vector<double>> fields)
+    {
+        extra_output_fields_ = std::move(fields);
+    }
     // Opt-in (solver.write_iteration_snapshots): append the current fracture
     // state to <output>/<name>_iter.csv (per cell) and <name>_iter_summary.csv
     // (one line) tagged with timestep, outer coupling round and a label — lets
@@ -435,6 +440,7 @@ public:
 
     //! Area of each fracture cell.
     std::vector<double> cellAreas() const;
+    const FractureMesh& cellMesh() const { return mesh_; }
     //! Indices of the cells contact currently holds shut; empty before the first
     //! solve. Used by the fracture <-> mechanics coupling blocks for their mask.
     const std::vector<int>& closedCells() const { return closed_cells_; }
@@ -873,6 +879,7 @@ private:
     std::unique_ptr<FractureVtkSeriesWriter> vtkmultiwriter_;
 
     std::vector<double> filtercake_thikness_; // properties of filter cake, if any
+    std::map<std::string, std::vector<double>> extra_output_fields_; // output only, not serialized
     double filtercake_perm_{0.0}; // permeability of filter cake, if any
     double filtercake_poro_{0.0}; // permeability of filter cake, if any
     bool has_filtercake_{false}; // if true, filter cake is used in the model
