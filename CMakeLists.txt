@@ -476,7 +476,7 @@ if (NOT MPIEXEC_MAX_NUMPROCS LESS 2)
 		PROPERTIES
 		PROCESSORS 2
 		TIMEOUT 300
-		PASS_REGULAR_EXPRESSION "Rank [0-9]: Fracture_on_B-3H_perf_0_nr \\([0-9]+ elements\\) reached the edge.*Repartition and rerun"
+		PASS_REGULAR_EXPRESSION "Rank [0-9]: Fracture_on_B-3H_perf_0_nr \\([0-9]+ elements\\) reached the edge.*Repartition and rerun.*--fracture-partition-regions=.*FRACREGIONS"
 	)
 	# Same with the well's region kept on one rank: growth past that region must stop too.
 	add_test(NAME Run.CASE_PRESS_FRAC.PartitionStopRadius.np-2
@@ -496,6 +496,26 @@ if (NOT MPIEXEC_MAX_NUMPROCS LESS 2)
 		PROCESSORS 2
 		TIMEOUT 300
 		PASS_REGULAR_EXPRESSION "Rank [0-9]: Fracture_on_B-3H_perf_0_nr \\([0-9]+ elements\\) reached the edge.*Repartition and rerun"
+	)
+	# A band in the fracture plane wide enough for the whole fracture: the run ends without the stop.
+	add_test(NAME Run.CASE_PRESS_FRAC.PartitionBand.np-2
+		COMMAND
+		${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS}
+		$<SHELL_PATH:$<TARGET_FILE:flow_energy_geomech>> ${MPIEXEC_POSTFLAGS}
+		--parameter-file=${CMAKE_CURRENT_LIST_DIR}/data/myparamsfrac_seq.ini
+		${CMAKE_CURRENT_LIST_DIR}/data/CASE_PRESS_FRAC_nx_21_ny_21_nz_25_THERMAL.DATA
+		--fracture-param-file=${CMAKE_CURRENT_LIST_DIR}/data/best_practice/seq_implicit_ratewell.json
+		--linear-solver-mech=${CMAKE_CURRENT_LIST_DIR}/data/best_practice/mech_lines.json
+		--solver-max-time-step-in-days=5 --solver-min-time-step=0.005
+		--solver-continue-on-convergence-failure=true --threads-per-process=1
+		--fracture-partition-half-length=600
+		--output-dir=test_press_frac_partition_band
+	)
+	set_tests_properties(Run.CASE_PRESS_FRAC.PartitionBand.np-2
+		PROPERTIES
+		PROCESSORS 2
+		TIMEOUT 600
+		FAIL_REGULAR_EXPRESSION "reached the edge"
 	)
 endif()
 

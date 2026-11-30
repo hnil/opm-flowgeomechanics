@@ -106,6 +106,26 @@ namespace Opm {
         }
     }
 
+    inline std::string
+    FractureModel::partitionRegionLines(const std::array<int, 3>& dims, double margin) const
+    {
+        std::string lines;
+        for (const auto& well_fracture : well_fractures_) {
+            for (const auto& fracture : well_fracture) {
+                const auto& info = fracture.wellInfo();
+                const int cart = info.global_index;
+                const int i = cart % dims[0];
+                const int j = (cart / dims[0]) % dims[1];
+                const int k = cart / (dims[0] * dims[1]);
+                const auto e = fracture.planeExtent();
+                lines += fmt::format("{} {} {} {} {:.1f} {:.1f} {:.1f} {:.1f} {:.1f}\n", info.name,
+                                     i + 1, j + 1, k + 1, margin * e[0], margin * e[1],
+                                     margin * e[2], margin * e[3], margin * e[4]);
+            }
+        }
+        return lines;
+    }
+
     inline void
     FractureModel::resetPartitionClipped()
     {

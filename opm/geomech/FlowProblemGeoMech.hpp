@@ -72,6 +72,8 @@
 
 namespace Opm::Parameters {
 struct FracturePartitionStop { static constexpr bool value = true; };
+struct FracturePartitionMargin { static constexpr double value = 1.5; };
+struct FracturePartitionWriteRegions { static constexpr bool value = false; };
 }
 
 namespace Opm{
@@ -708,6 +710,11 @@ namespace Opm{
             FlowLinearSolverParametersGeoMech::registerParameters<TypeTag>();
 	    Parameters::Register<Parameters::FracturePartitionStop>
 	        ("Stop a parallel run when a fracture reaches cells owned by another rank; false warns once and continues");
+	    Parameters::Register<Parameters::FracturePartitionMargin>
+	        ("Factor on each fracture's extent in the <CASE>.FRACREGIONS file");
+	    Parameters::Register<Parameters::FracturePartitionWriteRegions>
+	        ("Write <CASE>.FRACREGIONS (input to --fracture-partition-regions) at every report step; "
+	         "it is always written when a fracture reaches another rank");
 	    Parameters::Register<Parameters::MechPorosityCoupling>
 	        ("Feed the geomechanical pore-volume change back into the flow "
 	         "equations");
@@ -1043,9 +1050,12 @@ namespace Opm{
                 + " Those elements get no flow coupling and no well index (or are removed when"
                 + " extended_fractures is off), so results from here on depend on the partition." + where;
             if (Parameters::Get<Parameters::FracturePartitionStop>()) {
+                const std::string regions = writeFractureRegions_();
                 const std::string stop = msg + " Stopping before this step is written; output up to day "
                     + fmt::format("{:.1f}", t0) + " is unaffected. Repartition and rerun: use another"
                     + " partition method or keep the fractured well's region on one rank (or run serial)."
+                    + " The current fracture extents are in " + regions + "; rerun with"
+                    + " --fracture-partition-regions=" + regions + " to keep them on one rank."
                     + " --fracture-partition-stop=false continues instead.";
                 OPM_THROW(std::runtime_error, stop);
             }
@@ -1053,6 +1063,46 @@ namespace Opm{
                 OpmLog::warning(msg + " Continuing because --fracture-partition-stop=false.");
                 partitionClipWarned_ = true;
             }
+        }
+
+        //! Collective: rank 0 writes one line per seed (largest extent of its fractures) and
+        //! returns the file name on every rank.
+        std::string writeFractureRegions_()
+        {
+            const auto& comm = this->gridView().comm();
+            const auto& grid = this->simulator().vanguard().grid();
+            const auto dims = grid.logicalCartesianSize();
+            const std::string mine = this->geoMechModel().fractureModel().partitionRegionLines(
+                {dims[0], dims[1], dims[2]}, Parameters::Get<Parameters::FracturePartitionMargin>());
+            const int n = static_cast<int>(mine.size());
+            std::vector<int> counts(comm.size());
+            comm.allgather(&n, 1, counts.data());
+            std::vector<int> displ(comm.size() + 1, 0);
+            for (int r = 0; r < comm.size(); ++r) {
+                displ[r + 1] = displ[r] + counts[r];
+            }
+            std::vector<char> all(std::max(displ.back(), 1));
+            comm.allgatherv(mine.data(), n, all.data(), counts.data(), displ.data());
+            const std::string file = Parameters::Get<Parameters::OutputDir>() + "/"
+                + this->simulator().vanguard().caseName() + ".FRACREGIONS";
+            if (comm.rank() == 0) {
+                std::map<std::string, std::array<double, 5>> merged;
+                std::istringstream in(std::string(all.data(), displ.back()));
+                std::string well, i, j, k;
+                std::array<double, 5> e{};
+                while (in >> well >> i >> j >> k >> e[0] >> e[1] >> e[2] >> e[3] >> e[4]) {
+                    auto& m = merged.try_emplace(well + " " + i + " " + j + " " + k, e).first->second;
+                    for (int a = 0; a < 5; ++a) {
+                        m[a] = std::max(m[a], e[a]);
+                    }
+                }
+                std::ofstream out(file);
+                out << "# WELL I J K strike- strike+ dip- dip+ normal [m]; strike = n x e_z, dip = n x strike\n";
+                for (const auto& [key, m] : merged) {
+                    out << fmt::format("{} {:.1f} {:.1f} {:.1f} {:.1f} {:.1f}\n", key, m[0], m[1], m[2], m[3], m[4]);
+                }
+            }
+            return file;
         }
 
         void endTimeStep() override{
@@ -1089,6 +1139,12 @@ namespace Opm{
             OPM_END_PARALLEL_TRY_CATCH("End time step geomech failed: ", this->simulator().vanguard().grid().comm());
             this->emptyFractureLogger();
             checkFracturePartition_();
+            if (Parameters::Get<Parameters::FracturePartitionWriteRegions>()
+                && this->simulator().episodeWillBeOver()
+                && this->simulator().vanguard().eclState().runspec().mech() && this->hasFractures()
+                && this->geoMechModel().fractureModelActive()) {
+                writeFractureRegions_();
+            }
             Parent::endTimeStep();
             if(this->simulator().vanguard().eclState().runspec().mech()){
                 if(this->hasFractures() ){
