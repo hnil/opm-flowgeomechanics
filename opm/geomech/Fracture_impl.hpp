@@ -862,7 +862,19 @@ void Fracture::solve(const external::cvf::ref<external::cvf::BoundingBoxTree>& c
         const int max_iter_on_same_level = prm_.get<int>("solver.max_iter_on_same_level");
         const auto initial_mesh= *trimesh_;
         std::function<bool(const RegularTrimesh&, int)> may_coarsen;
-        if (opt.coarsenWidthRatio > 0.0) {
+        if (opt.expandFineFront && !joint_growth_round_) {
+            // the front keeps the finest level (createTriangulation coarsens the interior)
+            // until the mesh exceeds the cost cap
+            may_coarsen = [this, &opt](const RegularTrimesh& m, const int level) {
+                const bool over = m.numCells() > opt.expandFineFrontMaxCells;
+                if (over) {
+                    OpmLog::warning(fmt::format("Fracture {}: {} cells above expand_fine_front_max_cells {}, "
+                                                "coarsening the front from level {}",
+                                                name(), m.numCells(), opt.expandFineFrontMaxCells, level));
+                }
+                return over;
+            };
+        } else if (opt.coarsenWidthRatio > 0.0) {
             may_coarsen = [this, &opt](const RegularTrimesh& m, const int level) {
                 const bool ok = coarseningKeepsWidths_(m, level, opt);
                 if (!ok) {
@@ -894,6 +906,12 @@ void Fracture::solve(const external::cvf::ref<external::cvf::BoundingBoxTree>& c
             // a stop can leave an unsolved mesh; keep the grid that was solved
             mesh = *trimesh_;
             cur_level = grid_mesh_level_;
+        }
+        if (opt.expandFineFront && grid_mesh_level_ != cur_level) {
+            // a stop right after a refinement leaves the coarser grid solved; solve the returned one
+            OpmLog::debug(fmt::format("Fracture {}: solving the returned level {} (last solve on level {})",
+                                      name(), cur_level, grid_mesh_level_));
+            score_function(mesh, cur_level);
         }
         bool any_removed = removeNewZeroWithCells(mesh,cur_level, initial_mesh);
         if(any_removed){

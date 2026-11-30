@@ -656,6 +656,8 @@ private:
        bool levelConsistent{false}; // expansion ends on the last solved grid and level
        double coarsenWidthRatio{0.0}; // 0: level coarsening ignores widths
        double coarsenWidthRatioFraction{0.0}; // share of parents allowed above the ratio
+       bool expandFineFront{false}; // coarsen the expansion mesh's level only above the cap below
+       int expandFineFrontMaxCells{2000};
        double forceLimit{0.0};
        bool conservative{false};
        bool convergedCellsOnly{false};
