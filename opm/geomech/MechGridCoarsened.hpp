@@ -165,16 +165,34 @@ public:
 
         // The index side needs no geometry, so every rank can have it.
         Coarsening::CartesianMap cartesian;
-        if (!merged_) {
-            cartesian = Coarsening::cartesianMap(fineDims, requests);
+        Coarsening::BlockLayout layoutAll;
+        std::string invalid;
+        try {
+            if (merged_) {
+                layoutAll = Coarsening::blockLayout(fineDims, requests);
+            } else {
+                cartesian = Coarsening::cartesianMap(fineDims, requests);
+            }
+        } catch (const std::exception& e) {
+            invalid = e.what();
         }
 
         std::unique_ptr<EclipseGrid> coarseGrid;
-        if (processed != nullptr && !merged_) {
-            const auto result = cornerPoint();
-            coarseGrid = std::make_unique<EclipseGrid>(result.grid.dims, result.grid.coord,
-                                                       result.grid.zcorn,
-                                                       result.grid.actnum.data());
+        if (processed != nullptr && !merged_ && invalid.empty()) {
+            try {
+                const auto result = cornerPoint();
+                coarseGrid = std::make_unique<EclipseGrid>(result.grid.dims, result.grid.coord,
+                                                           result.grid.zcorn,
+                                                           result.grid.actnum.data());
+            } catch (const std::exception& e) {
+                invalid = e.what();
+            }
+        }
+        // All ranks throw together; the grid processing below is collective.
+        if (flowGrid.comm().max(static_cast<int>(!invalid.empty())) != 0) {
+            OPM_THROW_NOLOG(std::runtime_error,
+                            "Invalid mechanics coarsening records"
+                            + (invalid.empty() ? std::string{} : ": " + invalid));
         }
 
         grid_ = std::make_unique<Dune::CpGrid>(flowGrid.comm());
@@ -193,7 +211,7 @@ public:
                 // inactive, so the cells above and below them still touch.
                 allActive = withVolume(fineDims, processed->zcorn);
                 input.actnum = allActive.data();
-                layout = Coarsening::blockLayout(fineDims, requests);
+                layout = layoutAll;
                 std::ostringstream os;
                 os << "Mechanics grid: merging " << fineDims[0]*fineDims[1]*fineDims[2]
                    << " cells into " << layout.boxes.size() << " blocks";
@@ -229,7 +247,7 @@ public:
         }
         if (merged_) {
             // Anchor index of each cell's block, in the fine index space.
-            const auto layout = Coarsening::blockLayout(fineDims, requests);
+            const auto& layout = layoutAll;
             std::vector<int> anchorOfCartesian(layout.blockOfCartesian.size(), -1);
             for (std::size_t c = 0; c < layout.blockOfCartesian.size(); ++c) {
                 const auto& box = layout.boxes[layout.blockOfCartesian[c]];
