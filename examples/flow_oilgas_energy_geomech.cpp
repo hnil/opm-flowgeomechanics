@@ -23,7 +23,7 @@
 #include <opm/simulators/flow/Main.hpp>
 
 #include "OilGasEnergyMechTypeTag.hpp"
-#include <opm/geomech/MechGridPartition.hpp>
+#include <opm/geomech/MechFlowPartition.hpp>
 
 int
 main(int argc, char** argv)

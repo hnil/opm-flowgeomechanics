@@ -19,9 +19,6 @@
 #ifndef OPM_MECH_GRID_PARTITION_HPP
 #define OPM_MECH_GRID_PARTITION_HPP
 
-#include <opm/grid/cpgrid/coarsening/CornerPointCoarsening.hpp>
-#include <opm/grid/cpgrid/RetainedCornerPointInput.hpp>
-
 #include <opm/common/ErrorMacros.hpp>
 #include <opm/grid/CpGrid.hpp>
 #include <opm/input/eclipse/Schedule/Schedule.hpp>
@@ -29,8 +26,6 @@
 #include <opm/input/eclipse/Schedule/Well/Connection.hpp>
 #include <opm/input/eclipse/Schedule/Well/Well.hpp>
 #include <opm/input/eclipse/Schedule/Well/WellConnections.hpp>
-#include <opm/models/utils/basicproperties.hh>
-#include <opm/models/utils/propertysystem.hh>
 
 #include <algorithm>
 #include <array>
@@ -44,52 +39,11 @@
 namespace Opm
 {
 
-/// Partitioning for a run where the mechanics grid is a coarsening of the flow
-/// grid: the coarse cells are partitioned, and every flow cell follows its
-/// coarse cell. Both grids then have the same rank boundaries, so a mechanics
-/// cell and all of its flow cells are always on one rank.
+/// Partitioning for a run with a mechanics grid of its own: the mechanics cells
+/// are partitioned, and every flow cell follows its mechanics cell. Both grids
+/// then have the same rank boundaries.
 namespace MechPartition
 {
-
-/// COARSEN records, one per line: I1 I2 J1 J2 K1 K2 NX NY NZ, 1-based and
-/// inclusive. '--' and '#' start a comment.
-inline std::vector<Coarsening::CoarsenRequest> readRecords(const std::string& filename)
-{
-    std::ifstream is(filename);
-    if (!is) {
-        OPM_THROW(std::runtime_error, "Cannot open mechanics coarsening file " + filename);
-    }
-
-    std::vector<Coarsening::CoarsenRequest> requests;
-    std::string line;
-    while (std::getline(is, line)) {
-        const auto comment = line.find_first_of("-#");
-        if (comment != std::string::npos
-            && (line[comment] == '#' || line.compare(comment, 2, "--") == 0)) {
-            line.erase(comment);
-        }
-        std::istringstream ls(line);
-        std::vector<int> v;
-        for (int x; ls >> x;) {
-            v.push_back(x);
-        }
-        if (v.empty()) {
-            continue;
-        }
-        if (v.size() != 9) {
-            OPM_THROW(std::runtime_error,
-                      "A coarsening record needs 9 numbers (I1 I2 J1 J2 K1 K2 NX NY NZ): " + line);
-        }
-        Coarsening::CoarsenRequest r;
-        for (int d = 0; d < 3; ++d) {
-            r.startIJK[d] = v[2*d] - 1;
-            r.endIJK[d] = v[2*d + 1];
-            r.cellsPerDim[d] = v[6 + d];
-        }
-        requests.push_back(r);
-    }
-    return requests;
-}
 
 namespace detail
 {
@@ -195,27 +149,6 @@ inline std::vector<int> partitionCoarseCells(const std::array<int,3>& coarseDims
     return part;
 }
 
-/// The rank of each cell of the flow grid's Cartesian space, computed once by
-/// the load balancer and read back when the mechanics grid is distributed, so
-/// the two cannot disagree.
-class Registry
-{
-public:
-    static void set(std::vector<int> partOfCoarseCell)
-    { instance() = std::move(partOfCoarseCell); }
-
-    static const std::vector<int>& get() { return instance(); }
-
-    static bool empty() { return instance().empty(); }
-
-private:
-    static std::vector<int>& instance()
-    {
-        static std::vector<int> part;
-        return part;
-    }
-};
-
 /// Rank of each mechanics-sector column, chosen with the flow partition.
 class SectorColumns
 {
@@ -272,49 +205,6 @@ private:
 /// cells; rank 0, serial grid. Defined in MechGridContext.hpp.
 std::vector<int> sectorFlowPartition(const Dune::CpGrid& grid, const std::string& sectorFile);
 
-/// The rank of every flow cell: the rank of the coarse cell it belongs to.
-/// Install with GenericCpGridVanguard::setExternalLoadBalancer so that flow is
-/// partitioned this way from the start.
-template <class Grid>
-std::vector<int> flowPartition(const Grid& grid,
-                               const std::vector<Coarsening::CoarsenRequest>& requests)
-{
-    const auto size = grid.logicalCartesianSize();
-    const std::array<int,3> dims{size[0], size[1], size[2]};
-    // The blocks, not the coarse grid: this has to work for a coarsening the
-    // mechanics builds by merging cells as well as for one written as
-    // COORD/ZCORN.
-    const auto layout = Coarsening::blockLayout(dims, requests);
-
-    const auto anchor = [&layout, &dims](int cartesian) {
-        const auto& box = layout.boxes[layout.blockOfCartesian[cartesian]];
-        return box[0] + dims[0]*(box[1] + static_cast<std::size_t>(dims[1])*box[2]);
-    };
-
-    // Each block is weighted where its first corner sits, so the bisection
-    // runs over the Cartesian box as usual.
-    const auto& globalCell = grid.globalCell();
-    std::vector<double> weight(layout.blockOfCartesian.size(), 0.0);
-    for (const int cartesian : globalCell) {
-        weight[anchor(cartesian)] += 1.0;
-    }
-
-    const auto partOfAnchor = partitionCoarseCells(dims, weight, grid.comm().size());
-
-    // Rank of every Cartesian cell, which the mechanics grid reads back.
-    std::vector<int> partOfCartesian(layout.blockOfCartesian.size(), 0);
-    for (std::size_t c = 0; c < partOfCartesian.size(); ++c) {
-        partOfCartesian[c] = partOfAnchor[anchor(static_cast<int>(c))];
-    }
-    Registry::set(partOfCartesian);
-
-    std::vector<int> flowPart(globalCell.size(), 0);
-    for (std::size_t c = 0; c < globalCell.size(); ++c) {
-        flowPart[c] = partOfCartesian[globalCell[c]];
-    }
-    return flowPart;
-}
-
 /// The value of a command-line option, or empty. Read straight from argv because the partition has to be chosen before the
 /// parameter system is up and the grid is built.
 inline std::string argFromArgs(int argc, char** argv, const std::string& flag)
@@ -329,39 +219,6 @@ inline std::string argFromArgs(int argc, char** argv, const std::string& flag)
         }
     }
     return {};
-}
-
-/// Partition the flow grid by the mechanics coarsening, when one is asked for.
-/// Call from main(), before the simulator is created.
-template <class TypeTag>
-void installFlowPartition(int argc, char** argv)
-{
-    const auto thin = argFromArgs(argc, argv, "--mech-thin-cell-thickness");
-    if ((!thin.empty() && std::stod(thin) > 0.0)
-        || argFromArgs(argc, argv, "--mech-grid") == "separate"
-        || (!argFromArgs(argc, argv, "--mech-sector-file").empty()
-            && argFromArgs(argc, argv, "--mech-sector-file") != "none")) {
-        // The mechanics grid is rebuilt from the corner-point input.
-        RetainCornerPointInput::enable();
-    }
-    const auto sector = argFromArgs(argc, argv, "--mech-sector-file");
-    if (!sector.empty() && sector != "none") {
-        using Vanguard = GetPropType<TypeTag, Properties::Vanguard>;
-        Vanguard::setExternalLoadBalancer(
-            [sector](const Dune::CpGrid& grid) { return sectorFlowPartition(grid, sector); });
-        return;
-    }
-    const auto file = argFromArgs(argc, argv, "--mech-coarsen-file");
-    if (file.empty() || file == "none") {
-        return;
-    }
-    const auto requests = readRecords(file);
-    // The mechanics grid is a coarsening of what flow was built from, so the
-    // processing has to keep that description.
-    RetainCornerPointInput::enable();
-    using Vanguard = GetPropType<TypeTag, Properties::Vanguard>;
-    Vanguard::setExternalLoadBalancer(
-        [requests](const Dune::CpGrid& grid) { return flowPartition(grid, requests); });
 }
 
 } // namespace MechPartition

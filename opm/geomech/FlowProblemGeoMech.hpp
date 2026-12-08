@@ -40,6 +40,7 @@
 #include <opm/geomech/BoundaryUtils.hpp>
 #include <opm/geomech/MechanicalConstraintValidation.hpp>
 #include <opm/geomech/GeoMechModel.hpp>
+#include <opm/geomech/MechGridCoarsened.hpp>
 #include <opm/geomech/VtkGeoMechModule.hpp>
 
 #include <opm/material/densead/Evaluation.hpp>
@@ -895,12 +896,12 @@ namespace Opm{
                 }
                 else if(coarsen_file != "none" && !separate){
                     // What the flow grid was built from; rank 0 only.
-                    mechGridContext_ = std::make_unique<MechGridContext>(
+                    mechGridContext_ = std::make_unique<MechGridCoarsened>(
                         RetainCornerPointInput::get(),
-                        MechGridContext::readRecords(coarsen_file),
+                        MechGridCoarsened::readRecords(coarsen_file),
                         simulator.vanguard().grid(),
                         simulator.vanguard().cartesianIndexMapper(),
-                        MechGridContext::method(
+                        MechGridCoarsened::method(
                             Parameters::Get<Parameters::MechCoarsenMethod>()));
                     geoMechModel_.setMechGrid(*mechGridContext_);
                 } else if (separate) {
@@ -908,18 +909,19 @@ namespace Opm{
                     // An LGR deck keeps its own copy; otherwise argv asked for one.
                     auto retained = Opm::Refinement::GridStateWriter::retainedCornerPointInput(
                         *flowGrid.currentData().front());
-                    mechGridContext_ = std::make_unique<MechGridContext>(
+                    auto coarsened = std::make_unique<MechGridCoarsened>(
                         retained ? retained.get() : RetainCornerPointInput::get(),
                         thin, Parameters::Get<Parameters::MechFillHoles>(),
-                        coarsen_file != "none" ? MechGridContext::readRecords(coarsen_file)
+                        coarsen_file != "none" ? MechGridCoarsened::readRecords(coarsen_file)
                                                : std::vector<Coarsening::CoarsenRequest>{},
-                        MechGridContext::method(Parameters::Get<Parameters::MechCoarsenMethod>()),
+                        MechGridCoarsened::method(Parameters::Get<Parameters::MechCoarsenMethod>()),
                         eclState.getLgrs(), flowGrid,
                         simulator.vanguard().cartesianIndexMapper());
                     if (const std::string vtu = Parameters::Get<Parameters::MechGridVtu>(); !vtu.empty()) {
-                        mechGridContext_->writeVtu(vtu);
-                        mechGridContext_->writeCoarseningGrdecl(vtu + ".MECHCOARSE.grdecl");
+                        coarsened->writeVtu(vtu);
+                        coarsened->writeCoarseningGrdecl(vtu + ".MECHCOARSE.grdecl");
                     }
+                    mechGridContext_ = std::move(coarsened);
                     geoMechModel_.setMechGrid(*mechGridContext_);
                 }
                 geoMechModel_.init(initconfig.restartRequested());

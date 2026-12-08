@@ -30,7 +30,7 @@
 #include <opm/geomech/BlackoilGeoMechWellModel.hpp>
 #include <opm/geomech/GeoMechModel.hpp>
 #include <opm/geomech/FlowProblemGeoMech.hpp>
-#include <opm/geomech/MechGridPartition.hpp>
+#include <opm/geomech/MechFlowPartition.hpp>
 #include <opm/simulators/flow/flux/FluxActivation.hpp>
 #include <opm/models/discretization/common/baseauxiliarymodule.hh>
 #include <opm/simulators/wells/BlackoilWellModel.hpp>

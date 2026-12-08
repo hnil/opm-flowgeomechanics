@@ -35,6 +35,8 @@
 #include <opm/simulators/utils/DeferredLoggingErrorHelpers.hpp>
 #include <opm/simulators/utils/NonRetryableError.hpp>
 
+#include <opm/grid/cpgrid/GeometricCheck.hpp>
+
 #include <opm/input/eclipse/Schedule/Schedule.hpp>
 
 #include <dune/common/fmatrix.hh>
