@@ -35,7 +35,9 @@
 #include <opm/simulators/utils/DeferredLoggingErrorHelpers.hpp>
 #include <opm/simulators/utils/NonRetryableError.hpp>
 
+#if HAVE_GEOMECH_MECH_COARSENING
 #include <opm/grid/cpgrid/GeometricCheck.hpp>
+#endif
 
 #include <opm/input/eclipse/Schedule/Schedule.hpp>
 
@@ -401,6 +403,12 @@ namespace Opm{
             if (mode == "off") {
                 return;
             }
+#if !HAVE_GEOMECH_MECH_COARSENING
+            if (simulator_.gridView().comm().rank() == 0) {
+                OpmLog::info("Mechanics grid check skipped: needs a build with "
+                             "-DGEOMECH_MECH_COARSENING=ON");
+            }
+#else
             if constexpr (std::is_same_v<Grid, Dune::CpGrid>) {
                 auto& grid = const_cast<Grid&>(this->mechGrid());
                 const auto& comm = simulator_.gridView().comm();
@@ -438,6 +446,7 @@ namespace Opm{
                                     "--edge-conformal=true; --mech-grid-check=warn runs anyway.");
                 }
             }
+#endif
         }
 
         //! Must be called before init().
