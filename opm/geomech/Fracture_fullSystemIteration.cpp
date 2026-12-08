@@ -789,12 +789,12 @@ Fracture::assembleResidual_(const VectorHP& x, const ResVector& mech_rhs, const 
     // with an opaque "defect=nan"; a non-finite residual means S or rhs is bad.
     for (size_t i = 0; i < rhs[_0].size(); ++i)
         if (!std::isfinite(rhs[_0][i][0]))
-            OPM_THROW(std::runtime_error,
+            OPM_THROW(FractureSystemNotFinite,
                       "Fracture full-system residual non-finite in mechanics row "
                           + std::to_string(i));
     for (size_t i = 0; i < rhs[_1].size(); ++i)
         if (!std::isfinite(rhs[_1][i][0]))
-            OPM_THROW(std::runtime_error,
+            OPM_THROW(FractureSystemNotFinite,
                       "Fracture full-system residual non-finite in pressure row "
                           + std::to_string(i));
     if (numWellEquations() > 0) {
@@ -803,7 +803,7 @@ Fracture::assembleResidual_(const VectorHP& x, const ResVector& mech_rhs, const 
         const auto wix = M.N() - 1;
         const double wdiag = M[wix][wix][0][0];
         if (!std::isfinite(wdiag) || wdiag == 0.0)
-            OPM_THROW(std::runtime_error,
+            OPM_THROW(FractureSystemNotFinite,
                       "rate_well equation diagonal is " + std::to_string(wdiag)
                           + " (total_wellindex " + std::to_string(total_wellindex_)
                           + ", well_rate " + std::to_string(well_rate_) + ")");

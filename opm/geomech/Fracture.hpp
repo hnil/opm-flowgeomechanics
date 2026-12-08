@@ -33,6 +33,7 @@
 #include <algorithm>
 #include <limits>
 #include <optional>
+#include <stdexcept>
 #include <array>
 #include <unordered_map>
 
@@ -88,6 +89,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -251,6 +253,12 @@ struct WellInfo
   };
 
 struct RuntimePerforation;
+
+// Fatal to the fracture solve under every solve_failure_policy.
+struct FractureSystemNotFinite : std::runtime_error
+{
+    using std::runtime_error::runtime_error;
+};
 
 /// This class carries all parameters for the NewtonIterationBlackoilInterleaved class.
 class Fracture
