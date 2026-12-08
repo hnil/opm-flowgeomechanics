@@ -613,7 +613,7 @@ void MechLinearSolver<GridType>::setup(const PropertyTree& prm_in, Matrix& A,
     if (prm_in.get<bool>("preconditioner.structure_axis", false)) {
         buildStructureAxis(A, coords);
     }
-    addMechPreconditioners(coords, modes, axis_);
+    const MechPreconditionerScope precScope(coords, modes, axis_);
     // hypre with interp_vec_variant needs the rotations, which only mech_hypre passes;
     // hypre uses them with nodal coarsening only.
     PropertyTree prm = prm_in;

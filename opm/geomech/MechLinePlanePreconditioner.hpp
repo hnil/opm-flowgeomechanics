@@ -51,11 +51,25 @@
 namespace Opm
 {
 
-// Registers "mech_lines" and "mech_hypre" for the mechanics operators; all arguments must
-// outlive the solver; axis is per node (pillar direction, layer normal) or empty.
-void addMechPreconditioners(const std::vector<double>& coords,
-                            const std::vector<Dune::BlockVector<Dune::FieldVector<double, 1>>>& modes,
+// "mech_lines" and "mech_hypre" can be created only while a scope is alive, and use its
+// data; the data must outlive the preconditioners. axis is per node or empty.
+class MechPreconditionerScope
+{
+public:
+    using Modes = std::vector<Dune::BlockVector<Dune::FieldVector<double, 1>>>;
+    MechPreconditionerScope(const std::vector<double>& coords, const Modes& modes,
                             const std::vector<double>& axis);
+    ~MechPreconditionerScope();
+    MechPreconditionerScope(const MechPreconditionerScope&) = delete;
+    MechPreconditionerScope& operator=(const MechPreconditionerScope&) = delete;
+
+    const std::vector<double>& coords;
+    const Modes& modes;
+    const std::vector<double>& axis;
+
+private:
+    const MechPreconditionerScope* previous_;
+};
 
 // Symmetric block Gauss-Seidel over vertical lines and lateral plane blocks, around an inner
 // preconditioner. Dofs are three per node, coords three per node. Blocks hold owned nodes only.
