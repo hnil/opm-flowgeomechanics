@@ -1806,6 +1806,10 @@ Fracture::assignGeoMechWellState(PerfData<Scalar>& perfData) const
 {
     auto perfPos = std::find(
     perfData.cell_index.begin(), perfData.cell_index.end(), this->wellInfo().well_cell);
+    if (perfPos == perfData.cell_index.end()) {
+        OPM_THROW(std::logic_error, "Fracture " + this->name() + ": well cell "
+                  + std::to_string(this->wellInfo().well_cell) + " has no perforation");
+    }
     const auto perfIx = std::distance(perfData.cell_index.begin(), perfPos);
     ConnFracStatistics<Scalar>& stats = perfData.connFracStatistics[perfIx];
 
