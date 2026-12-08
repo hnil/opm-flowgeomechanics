@@ -702,14 +702,6 @@ void Fracture::updateReservoirProperties(const Simulator& simulator, bool init_c
         }
         const auto& well = schedule[reportStepIdx].wells(wellinfo_.name);
         const auto& connections = well.getConnections();
-        total_WI_well_ = 0.0;
-        for(const auto& conn : connections){
-          if(conn.state() == Connection::State::OPEN){
-              continue;
-          }
-          assert(conn.CF() >= 0);
-          total_WI_well_ += conn.CF();
-        }
         const auto* connection = wellinfo_.connection_id.find(connections);
         if (connection == nullptr) {
             OpmLog::warning(fmt::format("Well connection with global index {} in grid {} for well {} not found in schedule step {}",
@@ -724,8 +716,6 @@ void Fracture::updateReservoirProperties(const Simulator& simulator, bool init_c
             has_filtercake_ = false;// prevois state did not have this well
             return;
         }
-        const auto& wellstate = wellstates[*well_index];
-
     }
 
 
@@ -1160,7 +1150,6 @@ Fracture::serializeState(Serializer& serializer)
     serializer(nu_);
     serializer(min_width_);
     serializer(fracture_dgh_);
-    serializer(total_WI_well_);
 
     const auto perforations = [&serializer](std::vector<RuntimePerforation>& perfs) {
         std::size_t num = perfs.size();

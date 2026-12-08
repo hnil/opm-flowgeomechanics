@@ -1107,7 +1107,6 @@ private:
     double gravity_{Opm::unit::gravity}; // gravity acceleration, used for leakoff calculations
     std::vector<double> fracture_dgh_; // gravity contribution to fracture pressure, used for leakoff calculations
     PropertyTree prm_;
-    double total_WI_well_{0.0}; // total well index for the well, used for leakoff calculations
     // for coupled solve
     using SystemMatrix = Dune::MultiTypeBlockMatrix<Dune::MultiTypeBlockVector<FMatrix, SMatrix>,
                                                      Dune::MultiTypeBlockVector<SMatrix, SMatrix>>;
