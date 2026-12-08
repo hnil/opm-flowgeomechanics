@@ -428,7 +428,7 @@ namespace Opm{
                             if((bcface.i1 < 0) || (bcface.j1<0) || (bcface.k1<0)){
                                 throw std::logic_error("Lower range of BC wrong");
                             }
-                            if( (bcface.i2 > cartdim[0]) || (bcface.j2> cartdim[1]) || (bcface.k2 > cartdim[2])){
+                            if ((bcface.i2 >= cartdim[0]) || (bcface.j2 >= cartdim[1]) || (bcface.k2 >= cartdim[2])) {
                                 throw std::logic_error("Upper range of BC wrong");
                             }
 
