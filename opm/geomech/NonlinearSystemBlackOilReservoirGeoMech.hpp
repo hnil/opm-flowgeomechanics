@@ -36,6 +36,7 @@
 #endif
 #include <opm/simulators/flow/NewtonIterationContext.hpp>
 #include <opm/simulators/flow/NonlinearSystemBlackOilReservoir.hpp>
+#include <opm/simulators/utils/NonRetryableError.hpp>
 namespace Opm
 {
     template<class TypeTag>
@@ -338,11 +339,10 @@ namespace Opm
                     report = this->nonlinearIterationSeqMechFrac(timer, nonlinear_solver);
                 } else if (method == "SeqMech") {
                     report = this->nonlinearIterationSeqMech(timer, nonlinear_solver);
-                } else if (method == "FullyImplicitMech") {
-                    assert(false);
                 } else {
-                    assert(false);
-                    Parent::nonlinearIterationNewton(timer, nonlinear_solver);
+                    // NonRetryable: a timestep chop cannot fix a configuration error
+                    throw NonRetryableError("solver.method '" + method + "' is not supported; "
+                                            "use PostSolve, SeqMechFrac or SeqMech");
                 }
                 return report;
         }
