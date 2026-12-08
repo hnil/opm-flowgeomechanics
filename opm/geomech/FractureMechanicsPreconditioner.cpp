@@ -207,7 +207,7 @@ FractureMechanicsPreconditioner::FractureMechanicsPreconditioner(const Opm::Frac
     fixed_stress_ = prm.get<bool>("fixed_stress", false);
     mode_policy_ = prm.get<std::string>("mode_policy", "manual");
     mode_switch_coupling_threshold_ = prm.get<double>("mode_switch_coupling_threshold", 1.0);
-    int verbosity = prm.get<bool>("verbosity",0);
+    const int verbosity = prm.get<int>("verbosity", 0);
     mech_press_coupling_ = prm.get<bool>("mech_press_coupling", true);
     mech_first_ = prm_.get<bool>("mech_first");
     lu_pivoting_ = prm_.get<bool>("lu_pivoting", false);
