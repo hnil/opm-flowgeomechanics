@@ -46,10 +46,6 @@ FractureWell::FractureWell(const std::string& outputprefix,
     , segments_ {segments}
 {
     this->init(points, segments);
-
-    reservoir_stress_.resize(this->conns_.size());
-    std::fill(reservoir_stress_.begin(), reservoir_stress_.end(),
-              100e5); // random initialization
 }
 
 void

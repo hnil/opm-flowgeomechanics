@@ -810,7 +810,6 @@ namespace Opm {
                 int  perf_index =  findPerf(wellstate,cell_index_frac);
                 if(perf_index == -1) {
                     fracture.setActive(false);
-                    wells_[i].setPerfActive(perf_index_frac,false);
                     continue; // skip if not found
                 }
                 double perf_pressure = perf_data.pressure[perf_index];
@@ -824,7 +823,6 @@ namespace Opm {
                 fracture.setPerfProps(perf_pressure, perf_depth, perf_rate);
                 wells_[i].setPerfPressure(perf_index_frac, perf_pressure);
                 fracture.setActive(true);
-                wells_[i].setPerfActive(perf_index_frac,true);
                 //NB do we need some rates? need to be summed over "peforations of the fractures"
             }
         }
