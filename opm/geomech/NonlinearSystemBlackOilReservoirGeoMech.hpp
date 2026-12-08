@@ -568,10 +568,12 @@ namespace Opm
             }
             // hasFractures() only says the deck has FRAC; a deck with no WSEED
             // has no fracture model, and then this whole block is a no-op.
-            const bool have_fracture = this->simulator_.problem().hasFractures()
+            bool have_fracture = this->simulator_.problem().hasFractures()
                 && this->simulator_.problem().fractureHost().fractureModelActive();
             if(do_fracture && this->simulator_.problem().hasFractures()){
                 this->fractureOuterBlock(report, timer, nonlinear_solver);
+                // fractureOuterBlock may have created the fracture model.
+                have_fracture = this->simulator_.problem().fractureHost().fractureModelActive();
                 if (have_fracture)
                     this->simulator_.problem().geoMechModel().fractureModel()
                         .writeIterationSnapshots(timer.currentStepNum(), iteration, "outer");
