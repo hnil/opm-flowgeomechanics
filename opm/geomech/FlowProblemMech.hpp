@@ -534,7 +534,7 @@ namespace Opm{
         void addConnectionsToSchedual()
         {
             const auto& prm = this->getFractureParam();
-            int verbosity = prm.get("fractureparam.verbosity", 1);
+            int verbosity = prm.get("verbosity", 1);
             if(verbosity >0){
                 std::stringstream os;
                 os << "Adding connections to schedule" << std::endl;

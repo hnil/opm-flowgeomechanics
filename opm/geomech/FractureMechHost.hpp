@@ -127,7 +127,7 @@ inline long peakRssMb()
             int end_step = schedule.size() - 1;
             bool no_seeds = schedule[end_step].wseed().empty();
             const auto& prm = this->simulator_.problem().getFractureParam();
-            int verbosity = prm.get("fractureparam.verbosity",1);
+            int verbosity = prm.get("verbosity", 1);
             if (simulator_.gridView().comm().rank() == 0) {
                 std::stringstream os;
                 if (!no_seeds) {
