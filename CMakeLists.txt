@@ -32,6 +32,8 @@ endif()
 option(USE_TRACY_PROFILER "Enable tracy profiling" OFF)
 option(USE_HYPRE "Use the Hypre library for linear solvers?" OFF)
 option(USE_DUNE_FOAMGRID "Build the dune-foamgrid tools and tests if dune-foamgrid is found" ON)
+option(GEOMECH_EMBEDDED_FRACTURES "Build embedded fracture flow (fracture cells as auxiliary flow cells)" ON)
+option(GEOMECH_MECH_COARSENING "Build the coarsened mechanics grid (--mech-coarsen-file, --mech-grid=separate)" ON)
 
 # Adapted from CMakeLists.txt in opm-common, extended to all OPM modules
 # this module depends on, so a plain sibling build (<module>/build) works.
@@ -128,6 +130,12 @@ macro (opm-flowgeomechanics_config_hook)
 
 	if(USE_TRACY_PROFILER AND Tracy_FOUND)
 		set(USE_TRACY 1)
+	endif()
+	if(GEOMECH_EMBEDDED_FRACTURES)
+		set(HAVE_GEOMECH_EMBEDDED 1)
+	endif()
+	if(GEOMECH_MECH_COARSENING)
+		set(HAVE_GEOMECH_MECH_COARSENING 1)
 	endif()
 endmacro (opm-flowgeomechanics_config_hook)
 
@@ -401,6 +409,7 @@ target_link_libraries(replay_fracture_linear_system
 		opmflowgeomechanics
 )
 
+if(GEOMECH_MECH_COARSENING)
 add_executable(test_merged_grid
 	examples/test_merged_grid.cpp
 	)
@@ -408,6 +417,7 @@ target_link_libraries(test_merged_grid
 	PUBLIC
 		opmflowgeomechanics
 )
+endif()
 
 add_executable(test_leaf_orientation
 	examples/test_leaf_orientation.cpp
@@ -1079,6 +1089,7 @@ add_mechtest_compareECLFiles(CASENAME REGTEST_geomech_frac_seq_msw
 						--enable-write-all-solutions=true
 						--linear-solver-mech=${CMAKE_CURRENT_LIST_DIR}/data/amgmechsolverhypre_geosxcpu_new_nv.json)
 
+if(GEOMECH_EMBEDDED_FRACTURES)
 # Embedded fracture flow (fracture cells as auxiliary DOFs, coupled well-local solve) on a
 # rate-controlled injector whose fracture grows; reference holds summary, grid and init only.
 add_mechtest_compareECLFiles(CASENAME REGTEST_geomech_frac_embedded
@@ -1094,6 +1105,7 @@ add_mechtest_compareECLFiles(CASENAME REGTEST_geomech_frac_embedded
 						--matrix-add-well-contributions=false
 						--shut-unsolvable-wells=false
 						--linear-solver-mech=${CMAKE_CURRENT_LIST_DIR}/data/amgmechsolverhypre_geosxcpu_new_nv.json)
+endif()
 
 
 # fracture test

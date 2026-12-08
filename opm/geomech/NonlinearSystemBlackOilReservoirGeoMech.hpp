@@ -30,8 +30,10 @@
 #include <fmt/format.h>
 #include <opm/common/Exceptions.hpp>
 #include <opm/geomech/FractureCouplingOuterLoop.hpp>
+#if HAVE_GEOMECH_EMBEDDED
 #include <opm/geomech/WellFractureJointSolver.hpp>
 #include <opm/geomech/WellLocalSolver.hpp>
+#endif
 #include <opm/simulators/flow/NewtonIterationContext.hpp>
 #include <opm/simulators/flow/NonlinearSystemBlackOilReservoir.hpp>
 namespace Opm
@@ -80,7 +82,7 @@ namespace Opm
         // with its fracture cells (and solver.well_local_ring rings of grid
         // neighbours) with the rest of the reservoir frozen. The global Newton
         // still decides convergence, so only the iteration count can change.
-        void wellLocalPreSolve(const SimulatorTimerInterface& timer)
+        void wellLocalPreSolve([[maybe_unused]] const SimulatorTimerInterface& timer)
         {
             auto& problem = this->simulator_.problem();
             const PropertyTree& prm = problem.getGeoMechParam();
@@ -88,6 +90,10 @@ namespace Opm
             if (mode == "none" || problem.iterationContext().inLocalSolve()) {
                 return;
             }
+#if !HAVE_GEOMECH_EMBEDDED
+            OPM_THROW(std::runtime_error, "solver.well_local_solve needs a build with "
+                      "-DGEOMECH_EMBEDDED_FRACTURES=ON");
+#else
             // Opt-in: the local solve owns the control of wells with fracture cells, so the
             // switch is made with well and fracture coupled and the global Newton does not undo it.
             const bool switchControls = prm.get<bool>("solver.well_local_switch_controls", false);
@@ -143,6 +149,7 @@ namespace Opm
                                              rep.converged ? "converged" : "not converged"));
                 }
             }
+#endif
         }
 
         // W4: fracture pressure from the flow. Alternates, within the fracture
@@ -152,8 +159,9 @@ namespace Opm
         // for the new pressures - until the fracture pressure stops moving. The
         // width-pressure feedback of the cubic law needs this inner loop; one
         // pressure update per outer iteration is not enough to open a fracture.
-        void wellFracturePicard(const SimulatorTimerInterface& timer)
+        void wellFracturePicard([[maybe_unused]] const SimulatorTimerInterface& timer)
         {
+#if HAVE_GEOMECH_EMBEDDED
             auto& problem = this->simulator_.problem();
             const PropertyTree& prm = problem.getGeoMechParam();
             const int maxIt = prm.get<int>("fractureparam.solver.pressure_from_flow_iterations", 10);
@@ -228,12 +236,14 @@ namespace Opm
             if (requireConverged && !settled) {
                 this->picard_converged_ = false;
             }
+#endif
         }
 
         // Width, flow pressure and well of each well's fractures in one Newton. The fracture's
         // own solve only sets up a fracture the flow has not bound yet.
-        void wellFractureJointSolve(const SimulatorTimerInterface& timer)
+        void wellFractureJointSolve([[maybe_unused]] const SimulatorTimerInterface& timer)
         {
+#if HAVE_GEOMECH_EMBEDDED
             auto& problem = this->simulator_.problem();
             const PropertyTree& prm = problem.getGeoMechParam();
             auto& fractures = problem.fractureHost().fractureModel();
@@ -301,6 +311,7 @@ namespace Opm
                 problem.bindFractureAuxCells(/*allowTopologyChange=*/true, /*requireStableLayout=*/true);
                 problem.bindFractureAuxCells(/*allowTopologyChange=*/true, /*requireStableLayout=*/true);
             }
+#endif
         }
 
         template <class NonlinearSolverType>

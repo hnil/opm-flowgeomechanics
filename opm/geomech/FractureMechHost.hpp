@@ -378,11 +378,13 @@ inline long peakRssMb()
                             }
                         }
                     }
+#if HAVE_GEOMECH_EMBEDDED
                     if constexpr (requires { problem.fractureAuxCells(); }) {
                         if (const auto* aux = problem.fractureAuxCells(); aux != nullptr && aux->numActive() > 0) {
                             fields.merge(aux->cellOutputFields(fidx));
                         }
                     }
+#endif
                     ++fidx;
                     fracture.setExtraOutputFields(std::move(fields));
                 }

@@ -19,8 +19,10 @@
 #ifndef OPM_MECH_FLOW_PARTITION_HPP
 #define OPM_MECH_FLOW_PARTITION_HPP
 
-#include <opm/geomech/MechCoarsenPartition.hpp>
 #include <opm/geomech/MechGridPartition.hpp>
+#if HAVE_GEOMECH_MECH_COARSENING
+#include <opm/geomech/MechCoarsenPartition.hpp>
+#endif
 
 #include <opm/grid/cpgrid/RetainedCornerPointInput.hpp>
 #include <opm/models/utils/basicproperties.hh>
@@ -53,6 +55,9 @@ void installFlowPartition(int argc, char** argv)
     if (file.empty() || file == "none") {
         return;
     }
+#if !HAVE_GEOMECH_MECH_COARSENING
+    OPM_THROW(std::runtime_error, "--mech-coarsen-file needs a build with -DGEOMECH_MECH_COARSENING=ON");
+#else
     const auto requests = readRecords(file);
     // The mechanics grid is a coarsening of what flow was built from, so the
     // processing has to keep that description.
@@ -60,6 +65,7 @@ void installFlowPartition(int argc, char** argv)
     using Vanguard = GetPropType<TypeTag, Properties::Vanguard>;
     Vanguard::setExternalLoadBalancer(
         [requests](const Dune::CpGrid& grid) { return flowPartition(grid, requests); });
+#endif
 }
 
 } // namespace Opm::MechPartition

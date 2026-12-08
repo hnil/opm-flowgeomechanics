@@ -33,14 +33,18 @@
 
 #include <opm/geomech/FlowGeoMechLinearSolverParameters.hpp>
 #include <opm/geomech/FlowProblemMech.hpp>
+#if HAVE_GEOMECH_EMBEDDED
 #include <opm/geomech/FractureAuxCells.hpp>
+#endif
 #include <opm/models/io/vtkmultiwriter.hh>
 #include <opm/simulators/flow/flux/FluxActivation.hpp>
 #include <opm/simulators/wells/PerforationData.hpp>
 #include <opm/geomech/BoundaryUtils.hpp>
 #include <opm/geomech/MechanicalConstraintValidation.hpp>
 #include <opm/geomech/GeoMechModel.hpp>
+#if HAVE_GEOMECH_MECH_COARSENING
 #include <opm/geomech/MechGridCoarsened.hpp>
+#endif
 #include <opm/geomech/VtkGeoMechModule.hpp>
 
 #include <opm/material/densead/Evaluation.hpp>
@@ -80,6 +84,8 @@ struct FracturePartitionWriteRegions { static constexpr bool value = false; };
 }
 
 namespace Opm{
+
+    template <class TypeTag> class FractureAuxCells;
 
     template<typename TypeTag>
     class FlowProblemGeoMech: public FlowProblemMech<TypeTag, FlowProblemBlackoil<TypeTag>, FlowProblemGeoMech<TypeTag>>{
@@ -247,7 +253,10 @@ namespace Opm{
             {
                 return;
             }
-
+#if !HAVE_GEOMECH_EMBEDDED
+            OPM_THROW(std::runtime_error, "solver.fracture_flow_mode=embedded needs a build with "
+                      "-DGEOMECH_EMBEDDED_FRACTURES=ON");
+#else
             this->warnEmbeddedSolverSetup_();
 
             const auto capacity = prm.get<int>("solver.embedded_capacity", 5000);
@@ -326,6 +335,7 @@ namespace Opm{
                 OpmLog::info(fmt::format("Embedded fracture flow: {} degrees of freedom "
                                          "reserved for fracture cells", capacity));
             }
+#endif
         }
 
         /*!
@@ -370,6 +380,7 @@ namespace Opm{
             if ((fractureAuxCells_ == nullptr) || !this->geoMechModel().fractureModelActive()) {
                 return;
             }
+#if HAVE_GEOMECH_EMBEDDED
 
             // In the static configuration the first successful bind is also the last:
             // the flow keeps the fracture exactly as it first appeared.
@@ -506,6 +517,7 @@ namespace Opm{
                 fractureAuxCells_->cellDump(this->geoMechModel().fractureModel(), "after-bind", embeddedCellDump_);
             }
             this->checkFractureCouplingIfRequested_();
+#endif
         }
 
         // Start-of-step inventory per bound slot: storage(old state) * V_old + carried extra.
@@ -658,6 +670,7 @@ namespace Opm{
             if ((fractureAuxCells_ == nullptr) || !this->geoMechModel().fractureModelActive()) {
                 return;
             }
+#if HAVE_GEOMECH_EMBEDDED
             const PropertyTree prm = this->getFractureParam();
             CouplingCheckOptions opt;
             opt.enabled = prm.get<bool>("solver.check_coupling_fd", false);
@@ -674,6 +687,7 @@ namespace Opm{
                 OpmLog::warning("Fracture coupling matrices disagree with finite differences; "
                                 "see the per-fracture reports above");
             }
+#endif
         }
 
         /*!
@@ -799,6 +813,7 @@ namespace Opm{
             if (fractureAuxCells_ == nullptr) {
                 return;
             }
+#if HAVE_GEOMECH_EMBEDDED
 
             // Registered as real perforations, sized into the wells' state and
             // equations by the well model's own dynamic-structure rebuild -- the same
@@ -820,6 +835,7 @@ namespace Opm{
 
                 this->wellModel().setAuxiliaryPerforations(wname, std::move(perfs));
             }
+#endif
         }
 
         static void registerParameters(){
@@ -894,6 +910,12 @@ namespace Opm{
                                                                        : nullptr);
                     geoMechModel_.setMechGrid(*mechGridContext_);
                 }
+#if !HAVE_GEOMECH_MECH_COARSENING
+                else if (coarsen_file != "none" || separate) {
+                    OPM_THROW(std::runtime_error, "--mech-coarsen-file, --mech-grid=separate and "
+                              "--mech-thin-cell-thickness need a build with -DGEOMECH_MECH_COARSENING=ON");
+                }
+#else
                 else if(coarsen_file != "none" && !separate){
                     // What the flow grid was built from; rank 0 only.
                     mechGridContext_ = std::make_unique<MechGridCoarsened>(
@@ -924,6 +946,7 @@ namespace Opm{
                     mechGridContext_ = std::move(coarsened);
                     geoMechModel_.setMechGrid(*mechGridContext_);
                 }
+#endif
                 geoMechModel_.init(initconfig.restartRequested());
                 // read mechanical boundary conditions
                 const auto& vanguard = simulator.vanguard();
@@ -1103,10 +1126,12 @@ namespace Opm{
         {
             serializer(static_cast<MechParent&>(*this));
             serializer(geoMechModel_);
+#if HAVE_GEOMECH_EMBEDDED
             if (this->fractureFlowIsEmbedded()) {
                 serializer(*fractureAuxCells_);
                 serializer(lastSeenFractureLayout_);
             }
+#endif
         }
 
         void beginTimeStep() override{
@@ -1145,9 +1170,11 @@ namespace Opm{
                         // now carry at the fracture's degrees of freedom.  Reported here
                         // as well as at the end of the step so that a step which never
                         // converges still says whether the fracture was connected.
+#if HAVE_GEOMECH_EMBEDDED
                         if (embeddedLeakoffReport_) {
                             fractureAuxCells_->perforationReport();
                         }
+#endif
                     }
                     else {
                         this->wellModel().beginTimeStep();// just to be sure well conteiner is reinitialized
@@ -1181,6 +1208,7 @@ namespace Opm{
                 || embeddedOpenMaxTries_ <= 0 || !openWellsAtStepEnd_.has_value()) {
                 return;
             }
+#if HAVE_GEOMECH_EMBEDDED
             const double t = this->simulator().time();
             if (!embeddedOpenedWell_.empty() && t == embeddedOpenedTime_) {
                 if (++embeddedOpenedTries_ > embeddedOpenMaxTries_) {
@@ -1202,6 +1230,7 @@ namespace Opm{
                     break;
                 }
             }
+#endif
         }
         // Thrown before this step's output, so the written results end with the last unclipped step.
         void checkFracturePartition_()
@@ -1306,6 +1335,7 @@ namespace Opm{
             std::fill(embeddedInventoryExtra_.begin(), embeddedInventoryExtra_.end(), 0.0);
             // The state the step just converged on is still bound; compare the two
             // representations' view of the leak-off before anything moves.
+#if HAVE_GEOMECH_EMBEDDED
             if (embeddedLeakoffReport_ && (fractureAuxCells_ != nullptr)
                 && this->geoMechModel().fractureModelActive())
             {
@@ -1314,6 +1344,7 @@ namespace Opm{
             if ((fractureAuxCells_ != nullptr) && this->geoMechModel().fractureModelActive()) {
                 fractureAuxCells_->cellDump(this->geoMechModel().fractureModel(), "step-end", embeddedCellDump_);
             }
+#endif
 
             if (this->gridView().comm().rank() == 0){
                 OpmLog::debug("----------------------Start endTimeStep-------------------");
