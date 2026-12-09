@@ -1161,7 +1161,6 @@ Fracture::serializeState(Serializer& serializer)
             serializer(perf.depth);
             serializer(perf.segment);
             serializer(perf.perf_range);
-            serializer(perf.fracture_pressure_offset);
         }
     };
     std::size_t num_index_lists = well_indices_.size();

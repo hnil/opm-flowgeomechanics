@@ -1535,10 +1535,6 @@ Fracture::wellIndicesAvrg(const std::vector<std::vector<RuntimePerforation>>& we
       wellindices[ind].ctf = 0.0;
     }
   }
-  // the fracture pressure offset must match the newest fracture state
-  for (const auto& wind : well_indices[0]) {
-    wellindices[cell_pind[wind.cell]].fracture_pressure_offset = wind.fracture_pressure_offset;
-  }
   for(size_t tind=0; tind < well_indices.size(); ++tind){
     for (const auto& wind : well_indices[tind]){
       int ind = cell_pind[wind.cell];
@@ -1561,14 +1557,7 @@ Fracture::WiOptions::read(const PropertyTree& prm)
     if (wi_upscaling != "legacy" && wi_upscaling != "conductivity") {
         OPM_THROW(std::runtime_error, "Unknown solver.wi_upscaling: " + wi_upscaling);
     }
-    // opt-in: Flow drives the fracture CTF with the fracture's own pressure
-    const bool fracture_pressure = prm.get<bool>("solver.wi_fracture_pressure", false);
-    if (fracture_pressure && wi_upscaling == "conductivity") {
-        OPM_THROW(std::runtime_error,
-                  "solver.wi_fracture_pressure and solver.wi_upscaling=conductivity exclude each other");
-    }
-    opt.mode = fracture_pressure ? WiMode::FracturePressure
-        : (wi_upscaling == "conductivity" ? WiMode::Conductivity : WiMode::Legacy);
+    opt.mode = (wi_upscaling == "conductivity") ? WiMode::Conductivity : WiMode::Legacy;
     opt.divideWellIdx = prm.get<bool>("solver.divide_wellidx", false);
     opt.fluxNorm = prm.get<bool>("solver.wi_flux_normalization", true);
     // Must stay well below near-closure leak-off differences (~1e2-1e3 Pa), or alpha is underestimated.
@@ -1602,7 +1591,6 @@ Fracture::gatherCellExchange_(const WiOptions& opt) const
     for (size_t i = 0; i < res_cells.size(); ++i) {
         ex[i].cell = res_cells[i];
     }
-    const bool fracture_pressure_drive = (opt.mode == WiMode::FracturePressure);
     const std::vector<double> leakofrate = this->leakOfRate();
     for (int eIdx = 0; eIdx < mesh_.numCells(); ++eIdx) {
         const double q = leakofrate[eIdx] * mesh_.cellArea(eIdx);
@@ -1644,16 +1632,6 @@ Fracture::gatherCellExchange_(const WiOptions& opt) const
                 c.mob = v.mobility;
                 c.dens = v.density;
                 c.z = v.cellZ;
-            }
-            if (fracture_pressure_drive) {
-                // fracture pressure moved hydrostatically to the connection depth
-                const double p_at_conn = fracture_pressure_[eIdx][0]
-                    + gravity_ * reservoir_.density[eIdx] * (c.z - mesh_.cellCentroid(eIdx)[2]);
-                const double w_leak = (eIdx < static_cast<int>(leakof_.size()))
-                    ? area_frac * activeLeakof(eIdx) : 0.0;
-                c.pfracLeak += w_leak * p_at_conn;
-                c.leak += w_leak;
-                c.pfracArea += loc_area * p_at_conn;
             }
         }
     }
@@ -1752,26 +1730,6 @@ Fracture::wiConductivity_(const std::vector<CellExchange>& cells,
     return perfs;
 }
 
-// Leak-off weighted conductivity; Flow drives it with the fracture pressure
-// passed as an offset to the anchor pressure.
-std::vector<RuntimePerforation>
-Fracture::wiFracturePressure_(const std::vector<CellExchange>& cells, const double inj_press) const
-{
-    // Flow adds the offset to BHP, or to the seed segment pressure for multi-segment wells
-    const double anchor_pressure = this->wellinfo_.perf_range.has_value()
-        ? inj_press : injectionBhp();
-    std::vector<RuntimePerforation> perfs;
-    perfs.reserve(cells.size());
-    for (const auto& c : cells) {
-        auto& perf = perfs.emplace_back(perforation_(c));
-        perf.ctf = c.trans;
-        const double p_frac = (c.leak > 0.0) ? c.pfracLeak / c.leak
-            : (c.area > 0.0 ? c.pfracArea / c.area : inj_press);
-        perf.fracture_pressure_offset = p_frac - anchor_pressure;
-    }
-    return perfs;
-}
-
 std::vector<RuntimePerforation>
 Fracture::wellIndices_() const
 {
@@ -1792,8 +1750,6 @@ Fracture::wellIndices_() const
     switch (opt.mode) {
     case WiMode::Conductivity:
         return wiConductivity_(cells, inj_press, opt);
-    case WiMode::FracturePressure:
-        return wiFracturePressure_(cells, inj_press);
     case WiMode::Legacy:
         break;
     }

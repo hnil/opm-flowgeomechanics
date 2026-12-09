@@ -635,7 +635,7 @@ private:
    double fractureForce(int i) const;
    double leakofDp(int i) const;
    void summary_of_solve();
-   enum class WiMode { Legacy, Conductivity, FracturePressure };
+   enum class WiMode { Legacy, Conductivity };
    struct WiOptions
    {
        WiMode mode{WiMode::Legacy};
@@ -651,7 +651,6 @@ private:
    {
        int cell{};
        double q{}, p{}, mob{}, dens{}, z{}, trans{}, area{};
-       double pfracLeak{}, leak{}, pfracArea{}; // WiMode::FracturePressure only
    };
    std::vector<CellExchange> gatherCellExchange_(const WiOptions& opt) const;
    RuntimePerforation perforation_(const CellExchange& c) const;
@@ -659,8 +658,6 @@ private:
                                              double inj_press) const;
    std::vector<RuntimePerforation> wiConductivity_(const std::vector<CellExchange>& cells,
                                                    double inj_press, const WiOptions& opt) const;
-   std::vector<RuntimePerforation> wiFracturePressure_(const std::vector<CellExchange>& cells,
-                                                       double inj_press) const;
    std::vector<RuntimePerforation> wellIndices_() const;
    bool  expantionMax(const FractureProperties& fprop);
    bool capFlowTimeStep_(double area, double ref_area); // sets max_flow_time_step_; true if over area_change_fac
