@@ -14,6 +14,7 @@ set (opm-flowgeomechanics_CONFIG_VAR
   USE_TRACY
   HAVE_DUNE_PDELAB
   HAVE_DUNE_FOAMGRID
+  HAVE_GEOMECH_EMBEDDED
   )
 
 # dependencies; transitive requirements of the upstream OPM modules are
