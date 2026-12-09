@@ -13,39 +13,30 @@ set (opm-flowgeomechanics_CONFIG_VAR
   HAVE_HDF5
   USE_TRACY
   HAVE_DUNE_PDELAB
+  HAVE_DUNE_FOAMGRID
   )
 
-# dependencies
-set (opm-flowgeomechanics_DEPS
-  # Compile with C99 support if available
-  "C99"
-  # Various runtime library enhancements
-  "Boost 1.44.0
-    COMPONENTS date_time system unit_test_framework REQUIRED"
-  # DUNE prerequisites
-  "dune-common REQUIRED"
-  "dune-istl REQUIRED"
-  "dune-pdelab"
-  "dune-foamgrid REQUIRED"
-  # matrix library
-  "BLAS REQUIRED"
-  "LAPACK REQUIRED"
-  # Look for MPI support
-  "MPI"
-  # PETSc numerical backend
-  "PETSc"
-  # Tim Davis' SuiteSparse archive
-  "SuiteSparse COMPONENTS umfpack"
-  # SuperLU direct solver
-  "SuperLU"
-  # OPM dependency
-  "opm-common REQUIRED"
-  "opm-grid REQUIRED"
-  "opm-simulators REQUIRED"
-  "opm-upscaling REQUIRED"
-  "Damaris 1.7"
-  "HDF5"
-  "Tracy"
-  )
+# dependencies; transitive requirements of the upstream OPM modules are
+# resolved by their package configuration files.
+find_package(Boost COMPONENTS date_time unit_test_framework REQUIRED)
+find_package(dune-common REQUIRED)
+find_package(dune-istl REQUIRED)
+# only tools, tests and the FoamGrid DDM overloads need it
+if(NOT DEFINED USE_DUNE_FOAMGRID OR USE_DUNE_FOAMGRID)
+  find_package(dune-foamgrid)
+endif()
+find_package(BLAS REQUIRED)
+find_package(LAPACK REQUIRED)
+find_package(CGAL REQUIRED)
+find_package(GMP REQUIRED)
+find_package(SuiteSparse COMPONENTS UMFPACK)
+find_package(opm-grid REQUIRED)
+find_package(opm-simulators REQUIRED)
 
-find_package_deps(opm-flowgeomechanics)
+find_package(MPI)
+find_package(HDF5)
+find_package(fmt)
+find_package(PETSc)
+find_package(SuperLU)
+find_package(dune-alugrid)
+find_package(dune-polygongrid)
