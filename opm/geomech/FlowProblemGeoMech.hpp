@@ -37,14 +37,10 @@
 #include <opm/geomech/FractureAuxCells.hpp>
 #endif
 #include <opm/models/io/vtkmultiwriter.hh>
-#include <opm/simulators/flow/flux/FluxActivation.hpp>
 #include <opm/simulators/wells/PerforationData.hpp>
 #include <opm/geomech/BoundaryUtils.hpp>
 #include <opm/geomech/MechanicalConstraintValidation.hpp>
 #include <opm/geomech/GeoMechModel.hpp>
-#if HAVE_GEOMECH_MECH_COARSENING
-#include <opm/geomech/MechGridCoarsened.hpp>
-#endif
 #include <opm/geomech/VtkGeoMechModule.hpp>
 
 #include <opm/material/densead/Evaluation.hpp>
@@ -852,7 +848,6 @@ namespace Opm{
 	    Parameters::Register<Parameters::MechPorosityCoupling>
 	        ("Feed the geomechanical pore-volume change back into the flow "
 	         "equations");
-	    Opm::Parameters::SetDefault<Opm::Parameters::MechPorosityCoupling>(false);
 	    Opm::Parameters::SetDefault<Opm::Parameters::EnableOpmRstFile>(true);
 	    Opm::Parameters::SetDefault<Opm::Parameters::EnableVtkOutput>(true);
 	    Opm::Parameters::SetDefault<Opm::Parameters::ThreadsPerProcess>(1);
@@ -874,79 +869,14 @@ namespace Opm{
             const auto& simulator = this->simulator();
             const auto& eclState = simulator.vanguard().eclState();
             if(eclState.runspec().mech()){
-                const double thin = Parameters::Get<Parameters::MechThinCellThickness>();
-                const std::string mechGrid = Parameters::Get<Parameters::MechGrid>();
-                if (mechGrid != "flow" && mechGrid != "separate") {
-                    OPM_THROW(std::runtime_error, "--mech-grid must be flow or separate, not " + mechGrid);
-                }
-                const bool separate = mechGrid == "separate" || thin > 0.0;
-                const bool ownGrid = separate
-                    || Parameters::Get<Parameters::MechSectorFile>() != "none";
-                // A mechanics grid of its own is edge-conformal whatever flow is.
-                const bool flowOk = ownGrid ? true : Parameters::Get<Parameters::EdgeConformal>();
-                if (!flowOk || (eclState.getLgrs().size() > 0 &&
-                                Parameters::Get<Parameters::LgrBackend>() != std::string("conforming"))) {
+                if (!Parameters::Get<Parameters::EdgeConformal>() ||
+                    (eclState.getLgrs().size() > 0 &&
+                     Parameters::Get<Parameters::LgrBackend>() != std::string("conforming"))) {
                     OPM_THROW(std::runtime_error,
-                              "Geomechanics on the flow grid needs --edge-conformal=true, and LGRs "
-                              "need --lgr-backend=conforming; --mech-grid=separate lifts the first.");
+                              "Geomechanics needs --edge-conformal=true, and LGRs need "
+                              "--lgr-backend=conforming.");
                 }
                 const auto& initconfig = eclState.getInitConfig();
-                const std::string coarsen_file = Parameters::Get<Parameters::MechCoarsenFile>();
-                const std::string sector_file = Parameters::Get<Parameters::MechSectorFile>();
-                if(sector_file != "none"){
-                    if(coarsen_file != "none" || separate){
-                        OPM_THROW(std::runtime_error,
-                                  "--mech-sector-file builds its own mechanics grid; drop "
-                                  "--mech-coarsen-file, --mech-grid=separate and --mech-thin-cell-thickness");
-                    }
-                    const auto size = simulator.vanguard().grid().logicalCartesianSize();
-                    mechGridContext_ = std::make_unique<MechGridContext>(
-                        MechGridContext::Sector{},
-                        RetainCornerPointInput::get(),
-                        MechSector::readSpec(sector_file, {size[0], size[1], size[2]}),
-                        simulator.vanguard().grid(),
-                        simulator.vanguard().cartesianIndexMapper(),
-                        simulator.vanguard().grid().comm().rank() == 0 ? &eclState.getInputGrid()
-                                                                       : nullptr);
-                    geoMechModel_.setMechGrid(*mechGridContext_);
-                }
-#if !HAVE_GEOMECH_MECH_COARSENING
-                else if (coarsen_file != "none" || separate) {
-                    OPM_THROW(std::runtime_error, "--mech-coarsen-file, --mech-grid=separate and "
-                              "--mech-thin-cell-thickness need a build with -DGEOMECH_MECH_COARSENING=ON");
-                }
-#else
-                else if(coarsen_file != "none" && !separate){
-                    // What the flow grid was built from; rank 0 only.
-                    mechGridContext_ = std::make_unique<MechGridCoarsened>(
-                        RetainCornerPointInput::get(),
-                        MechGridCoarsened::readRecords(coarsen_file),
-                        simulator.vanguard().grid(),
-                        simulator.vanguard().cartesianIndexMapper(),
-                        MechGridCoarsened::method(
-                            Parameters::Get<Parameters::MechCoarsenMethod>()));
-                    geoMechModel_.setMechGrid(*mechGridContext_);
-                } else if (separate) {
-                    const auto& flowGrid = simulator.vanguard().grid();
-                    // An LGR deck keeps its own copy; otherwise argv asked for one.
-                    auto retained = Opm::Refinement::GridStateWriter::retainedCornerPointInput(
-                        *flowGrid.currentData().front());
-                    auto coarsened = std::make_unique<MechGridCoarsened>(
-                        retained ? retained.get() : RetainCornerPointInput::get(),
-                        thin, Parameters::Get<Parameters::MechFillHoles>(),
-                        coarsen_file != "none" ? MechGridCoarsened::readRecords(coarsen_file)
-                                               : std::vector<Coarsening::CoarsenRequest>{},
-                        MechGridCoarsened::method(Parameters::Get<Parameters::MechCoarsenMethod>()),
-                        eclState.getLgrs(), flowGrid,
-                        simulator.vanguard().cartesianIndexMapper());
-                    if (const std::string vtu = Parameters::Get<Parameters::MechGridVtu>(); !vtu.empty()) {
-                        coarsened->writeVtu(vtu);
-                        coarsened->writeCoarseningGrdecl(vtu + ".MECHCOARSE.grdecl");
-                    }
-                    mechGridContext_ = std::move(coarsened);
-                    geoMechModel_.setMechGrid(*mechGridContext_);
-                }
-#endif
                 geoMechModel_.init(initconfig.restartRequested());
                 // read mechanical boundary conditions
                 const auto& vanguard = simulator.vanguard();
@@ -954,35 +884,7 @@ namespace Opm{
                 const auto& bcprops = this->simulator().vanguard().schedule()[this->episodeIndex()].bcstate;
                 const auto& gv = this->gridView();
                 const auto& cartesianIndexMapper = vanguard.cartesianIndexMapper();
-                if(mechGridContext_ && mechGridContext_->fromCornerPoints()){
-                    const auto& ctx = *mechGridContext_;
-                    std::vector<std::tuple<size_t,MechBCValue>> bc_nodes;
-                    Opm::Elasticity::nodesAtBoundary(bc_nodes,
-                                                     bcconfigs,
-                                                     bcprops,
-                                                     ctx.grid().leafGridView(),
-                                                     ctx.fineDims(),
-                                                     [&ctx](int cart, Opm::FaceDir::DirEnum dir) {
-                                                         return ctx.cellOfFineFace(cart, dir);
-                                                     });
-                    bc_nodes_ = Opm::Elasticity::toNodeConstraints(bc_nodes);
-                } else if(mechGridContext_){
-                    // BCCON describes the flow grid's boundary, not this one:
-                    // constrain the mechanics grid's own outer boundary.
-                    const std::string bc = this->getFractureParam()
-                        .template get<std::string>("mech_grid_bc", "roller_free_top");
-                    using OuterBoundary = Opm::Elasticity::OuterBoundary;
-                    const auto mode = (bc == "fixed")  ? OuterBoundary::Fixed
-                                    : (bc == "roller") ? OuterBoundary::Roller
-                                                       : OuterBoundary::RollerFreeTop;
-                    if(bc != "fixed" && bc != "roller" && bc != "roller_free_top"){
-                        OPM_THROW(std::runtime_error,
-                                  "mech_grid_bc must be fixed, roller or roller_free_top, not " + bc);
-                    }
-                    Opm::Elasticity::nodesAtOuterBoundary(bc_nodes_,
-                                                          mechGridContext_->grid(),
-                                                          mode);
-                } else {
+                {
                     std::vector<std::tuple<size_t,MechBCValue>> bc_nodes;
                     Opm::Elasticity::nodesAtBoundary(bc_nodes,
                                                      bcconfigs,
@@ -1021,41 +923,7 @@ namespace Opm{
         // Backend hooks for the shared initial-stress handling
         // ///
         void prepareMechForInit() override{
-            // Mechanics cells outside the flow grid take deck values: the ones a
-            // USEFLUX run kept, else the deck's own for a mechanics sector.
-            const auto* ymodule = retainedBeforeUseFlux("YMODULE");
-            const auto* pratio = retainedBeforeUseFlux("PRATIO");
-            std::vector<double> ymoduleDeck, pratioDeck;
-            const auto& comm = this->gridView().comm();
-            // Only rank 0 retains the arrays; get_global_double is collective.
-            if (comm.size() > 1 && mechGridContext_ && mechGridContext_->isSector()) {
-                int retained = (ymodule && pratio) ? 1 : 0;
-                comm.broadcast(&retained, 1, 0);
-                if (retained) {
-                    if (comm.rank() == 0) {
-                        ymoduleDeck = *ymodule;
-                        pratioDeck = *pratio;
-                    }
-                    std::size_t n = ymoduleDeck.size();
-                    comm.broadcast(&n, 1, 0);
-                    ymoduleDeck.resize(n);
-                    pratioDeck.resize(n);
-                    comm.broadcast(ymoduleDeck.data(), n, 0);
-                    comm.broadcast(pratioDeck.data(), n, 0);
-                    ymodule = &ymoduleDeck;
-                    pratio = &pratioDeck;
-                } else {
-                    ymodule = nullptr;
-                }
-            }
-            if (!ymodule && mechGridContext_ && mechGridContext_->isSector()) {
-                const auto& fp = this->simulator().vanguard().eclState().fieldProps();
-                ymoduleDeck = fp.get_global_double("YMODULE");
-                pratioDeck = fp.get_global_double("PRATIO");
-                ymodule = &ymoduleDeck;
-                pratio = &pratioDeck;
-            }
-            this->geoMechModel_.setMaterial(this->ymodule_, this->pratio_, ymodule, pratio);
+            this->geoMechModel_.setMaterial(this->ymodule_, this->pratio_);
             this->geoMechModel_.updatePotentialForces();//Neede only of output
         }
 
@@ -1066,12 +934,10 @@ namespace Opm{
             for (size_t i = 0; i < this->initstress_.size(); ++i) {
                 this->initstress_[i] = geoMechModel_.stress(i);
             }
-            this->writeMechGridVtk_(0.0);
         }
 
         void applyInitialOutputStress() override{
             this->geoMechModel_.setOutputPutStress(this->initstress_);
-            this->writeMechGridVtk_(0.0);
         }
 
         void timeIntegration()
@@ -1380,9 +1246,6 @@ namespace Opm{
                     this->geoMechModel_.updateFilterCakePropertiesOnFractures();
                 }
             }
-            if (this->simulator().episodeWillBeOver() && mechGridVtkDue_()) {
-                this->writeMechGridVtk_(this->simulator().time() + this->simulator().timeStepSize());
-            }
             if(Parameters::Get<Parameters::EnableWriteAllSolutions>()){
                 geoMechModel_.writeFractureSolution();
             }
@@ -1432,202 +1295,6 @@ namespace Opm{
             }
         }
 
-        bool mechGridVtkDue_() const
-        {
-            const int n = Parameters::Get<Parameters::VtkMechGridInterval>();
-            const int ep = this->episodeIndex();
-            const int last = static_cast<int>(this->simulator().vanguard().schedule().size()) - 2;
-            return n <= 1 || ep % n == 0 || ep >= last;
-        }
-
-        //! The mechanics grid as a geomechanical VTK case: total stress (compression positive,
-        //! as on the flow grid), strain, displacement, and the flow quantities.
-        void writeMechGridVtk_(double time)
-        {
-            const auto* ctx = geoMechModel_.mechContext();
-            if (ctx == nullptr || !Parameters::Get<Parameters::VtkWriteMechGrid>()) {
-                return;
-            }
-            if (this->gridView().comm().size() > 1) {
-                OpmLog::warning("VTK on the mechanics grid is written in serial runs only");
-                return;
-            }
-            const auto& map = geoMechModel_.mechFlowMap();
-            const auto& gv = ctx->grid().leafGridView();
-            const std::size_t nm = gv.size(0), nf = this->model().numGridDof();
-
-            // Flow cell values, restricted onto the mechanics cells.
-            enum { P, T, SW, SO, SG, PORO, P0, T0, NF };
-            std::vector<std::vector<double>> flow(NF, std::vector<double>(nf, 0.0));
-            std::array<std::vector<double>, 6> s0;
-            s0.fill(std::vector<double>(nf, 0.0));
-            std::vector<double> fdepth(nf);
-            for (std::size_t f = 0; f < nf; ++f) {
-                const auto& fs = this->model().intensiveQuantities(f, 0).fluidState();
-                flow[P][f] = geoMechModel_.pressure(f);
-                flow[T][f] = getValue(fs.temperature(0));
-                using FS = GetPropType<TypeTag, Properties::FluidSystem>;
-                if (FS::phaseIsActive(FS::waterPhaseIdx)) flow[SW][f] = getValue(fs.saturation(FS::waterPhaseIdx));
-                if (FS::phaseIsActive(FS::oilPhaseIdx))   flow[SO][f] = getValue(fs.saturation(FS::oilPhaseIdx));
-                if (FS::phaseIsActive(FS::gasPhaseIdx))   flow[SG][f] = getValue(fs.saturation(FS::gasPhaseIdx));
-                flow[PORO][f] = this->porosity(f, 0);
-                flow[P0][f] = this->initPressure(f);
-                flow[T0][f] = this->initTemperature(f);
-                fdepth[f] = this->dofCenterDepth(f);
-                for (int c = 0; c < 6; ++c) {
-                    s0[c][f] = this->initStress(f)[c];
-                }
-            }
-            std::vector<std::vector<double>> mech(NF);
-            for (int q = 0; q < NF; ++q) {
-                map.restrict(flow[q], mech[q]);
-            }
-            std::array<std::vector<double>, 6> s0m;
-            for (int c = 0; c < 6; ++c) {
-                map.restrict(s0[c], s0m[c]);
-            }
-            // Outside the flow cells the state is the initial one: pressure and temperature
-            // follow the depth trend of the flow cells' initial values.
-            const auto trend = [&](const std::vector<double>& v) {
-                double sz = 0, sv = 0, szz = 0, szv = 0;
-                for (std::size_t f = 0; f < nf; ++f) {
-                    sz += fdepth[f]; sv += v[f]; szz += fdepth[f]*fdepth[f]; szv += fdepth[f]*v[f];
-                }
-                const double den = nf*szz - sz*sz;
-                const double b = (den != 0.0) ? (nf*szv - sz*sv)/den : 0.0;
-                return std::pair{(sv - b*sz)/nf, b};
-            };
-            const auto [pa, pb] = trend(flow[P0]);
-            const auto [ta, tb] = trend(flow[T0]);
-
-            const auto& lin = geoMechModel_.mechCellLinStress();
-            const auto& eps = geoMechModel_.mechCellStrain();
-            const auto& load = geoMechModel_.mechLoad();
-            const Dune::CartesianIndexMapper<Dune::CpGrid> mapper(ctx->grid());
-            const auto rows = [](std::vector<double>& out, std::size_t m, const Dune::FieldVector<double,6>& s) {
-                const double t[9] = {s[0], s[5], s[4], s[5], s[1], s[3], s[4], s[3], s[2]};
-                for (int k = 0; k < 9; ++k) {
-                    out[9*m + k] = t[k];
-                }
-            };
-            std::vector<double> stress(9*nm), delstress(9*nm), strain(9*nm), ijk(3*nm);
-            std::vector<double> pres(nm), temp(nm), sw(nm), so(nm), sg(nm), poro(nm), dp(nm);
-            std::vector<double> flowcell(nm), padding(nm);
-            for (const auto& e : elements(gv)) {
-                const std::size_t m = gv.indexSet().index(e);
-                const double z = e.geometry().center()[2];
-                const bool has = map.hasFlowState(m);
-                Dune::FieldVector<double,6> d(0.0);
-                for (int c = 0; c < 6; ++c) {
-                    d[c] = -lin[m][c];
-                }
-                for (int c = 0; c < 3; ++c) {
-                    d[c] += load[m][0];
-                }
-                Dune::FieldVector<double,6> s = d;
-                if (has) {
-                    for (int c = 0; c < 6; ++c) {
-                        s[c] += s0m[c][m];
-                    }
-                } else {
-                    s += this->stressEquilAt(z, 1);
-                }
-                rows(stress, m, s);
-                rows(delstress, m, d);
-                rows(strain, m, eps[m]);
-                pres[m] = has ? mech[P][m] : pa + pb*z;
-                temp[m] = has ? mech[T][m] : ta + tb*z;
-                sw[m] = mech[SW][m]; so[m] = mech[SO][m]; sg[m] = mech[SG][m];
-                poro[m] = mech[PORO][m];
-                dp[m] = has ? mech[P][m] - mech[P0][m] : 0.0;
-                flowcell[m] = map.hasFlowCells(m) ? 1.0 : (has ? 0.5 : 0.0);
-                padding[m] = ctx->isPadding(m) ? 1.0 : 0.0;
-                std::array<int,3> c3;
-                mapper.cartesianCoordinate(static_cast<int>(m), c3);
-                for (int a = 0; a < 3; ++a) {
-                    ijk[3*m + a] = c3[a];
-                }
-            }
-
-            // Node pore pressure, the mean of the cells around each node: POR in ResInsight.
-            const std::size_t nv = gv.size(3);
-            std::vector<double> por(nv, 0.0), count(nv, 0.0), disp(3*nv);
-            for (const auto& e : elements(gv)) {
-                const std::size_t m = gv.indexSet().index(e);
-                for (int c = 0; c < 8; ++c) {
-                    const auto v = gv.indexSet().index(e.template subEntity<3>(c));
-                    por[v] += pres[m];
-                    count[v] += 1.0;
-                }
-            }
-            const auto& u = geoMechModel_.mechVertexDisplacement();
-            for (std::size_t v = 0; v < nv; ++v) {
-                por[v] /= std::max(count[v], 1.0);
-                for (int a = 0; a < 3; ++a) {
-                    disp[3*v + a] = u[v][a];
-                }
-            }
-
-            if (!mechVtkWriter_) {
-                const std::string dir = Parameters::Get<Parameters::OutputDir>() + "/mech";
-                std::filesystem::create_directories(dir);
-                mechVtkWriter_ = std::make_unique<MechVtkWriter>(
-                    /*asyncWriting=*/false, gv, dir,
-                    this->simulator().vanguard().eclState().getIOConfig().getBaseName());
-            }
-            mechVtkWriter_->beginWrite(time);
-
-            using Writer = MechVtkWriter;
-            const auto tensors = [nm](const std::vector<double>& rowMajor) {
-                typename Writer::TensorBuffer t(nm, typename Writer::Tensor(3, 3));
-                for (std::size_t m = 0; m < nm; ++m) {
-                    for (int r = 0; r < 3; ++r) {
-                        for (int c = 0; c < 3; ++c) {
-                            t[m][r][c] = rowMajor[9*m + 3*r + c];
-                        }
-                    }
-                }
-                return t;
-            };
-            const auto vectors = [](const std::vector<double>& flat) {
-                typename Writer::VectorBuffer v(flat.size() / 3, typename Writer::Vector(3));
-                for (std::size_t i = 0; i < v.size(); ++i) {
-                    for (int a = 0; a < 3; ++a) {
-                        v[i][a] = flat[3*i + a];
-                    }
-                }
-                return v;
-            };
-            // The writer reads these when endWrite() writes the file.
-            mechVtkTensors_ = {tensors(stress), tensors(strain), tensors(delstress)};
-            mechVtkVectors_ = {vectors(disp), vectors(ijk)};
-            mechVtkScalars_ = {por, pres, dp, temp, sw, so, sg, poro,
-                               geoMechModel_.mechCellYModule(), geoMechModel_.mechCellPRatio(),
-                               flowcell, padding};
-
-            // "disp" first among the point data: ResInsight takes the displacement from there.
-            mechVtkWriter_->attachVectorVertexData(mechVtkVectors_[0], "disp");
-            mechVtkWriter_->attachScalarVertexData(mechVtkScalars_[0], "pressure");
-            mechVtkWriter_->attachTensorElementData(mechVtkTensors_[0], "stress");
-            mechVtkWriter_->attachTensorElementData(mechVtkTensors_[1], "strain");
-            mechVtkWriter_->attachTensorElementData(mechVtkTensors_[2], "delstress");
-            const char* names[] = {"pressure", "pressureDiff", "temperature", "saturation_water",
-                                   "saturation_oil", "saturation_gas", "porosity", "ymodule",
-                                   "pratio", "FLOWCELL", "PADDING"};
-            for (int q = 0; q < 11; ++q) {
-                mechVtkWriter_->attachScalarElementData(mechVtkScalars_[q + 1], names[q]);
-            }
-            mechVtkWriter_->attachVectorElementData(mechVtkVectors_[1], "ijk");
-            mechVtkWriter_->endWrite(/*onlyDiscard=*/false);
-        }
-
-        using MechVtkWriter = VtkMultiWriter<Dune::CpGrid::LeafGridView,
-                                             getPropValue<TypeTag, Properties::VtkOutputFormat>()>;
-        std::unique_ptr<MechVtkWriter> mechVtkWriter_;
-        std::vector<typename MechVtkWriter::TensorBuffer> mechVtkTensors_;
-        std::vector<typename MechVtkWriter::VectorBuffer> mechVtkVectors_;
-        std::vector<typename MechVtkWriter::ScalarBuffer> mechVtkScalars_;
-
     public:
 
         //! The fracture-driving host used by the shared problem layer and
@@ -1673,8 +1340,6 @@ namespace Opm{
         GeoMechModel<TypeTag> geoMechModel_;
 
         std::vector<Opm::Elasticity::NodeConstraint> bc_nodes_;
-        // Only set when the mechanics runs on a grid of its own.
-        std::unique_ptr<MechGridContext> mechGridContext_;
     };
 }
 #endif

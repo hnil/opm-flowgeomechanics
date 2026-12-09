@@ -33,7 +33,6 @@ option(USE_TRACY_PROFILER "Enable tracy profiling" OFF)
 option(USE_HYPRE "Use the Hypre library for linear solvers?" OFF)
 option(USE_DUNE_FOAMGRID "Build the dune-foamgrid tools and tests if dune-foamgrid is found" ON)
 option(GEOMECH_EMBEDDED_FRACTURES "Build embedded fracture flow (fracture cells as auxiliary flow cells)" ON)
-option(GEOMECH_MECH_COARSENING "Build the coarsened mechanics grid (--mech-coarsen-file, --mech-grid=separate)" ON)
 
 # Adapted from CMakeLists.txt in opm-common, extended to all OPM modules
 # this module depends on, so a plain sibling build (<module>/build) works.
@@ -133,9 +132,6 @@ macro (opm-flowgeomechanics_config_hook)
 	endif()
 	if(GEOMECH_EMBEDDED_FRACTURES)
 		set(HAVE_GEOMECH_EMBEDDED 1)
-	endif()
-	if(GEOMECH_MECH_COARSENING)
-		set(HAVE_GEOMECH_MECH_COARSENING 1)
 	endif()
 endmacro (opm-flowgeomechanics_config_hook)
 
@@ -409,16 +405,6 @@ target_link_libraries(replay_fracture_linear_system
 		opmflowgeomechanics
 )
 
-if(GEOMECH_MECH_COARSENING)
-add_executable(test_merged_grid
-	examples/test_merged_grid.cpp
-	)
-target_link_libraries(test_merged_grid
-	PUBLIC
-		opmflowgeomechanics
-)
-endif()
-
 add_executable(test_leaf_orientation
 	examples/test_leaf_orientation.cpp
 )
@@ -675,10 +661,6 @@ target_link_libraries(test_pieces_without_sink PRIVATE opmflowgeomechanics)
 add_test(NAME Unit.PiecesWithoutSink COMMAND $<TARGET_FILE:test_pieces_without_sink>)
 set_tests_properties(Unit.PiecesWithoutSink PROPERTIES TIMEOUT 30 LABELS "physics;unit")
 
-add_executable(test_mech_side_direction tests/test_mech_side_direction.cpp)
-target_link_libraries(test_mech_side_direction PRIVATE opmflowgeomechanics)
-add_test(NAME Unit.MechSideDirection COMMAND $<TARGET_FILE:test_mech_side_direction>)
-set_tests_properties(Unit.MechSideDirection PROPERTIES TIMEOUT 30 LABELS "physics;unit")
 
 add_executable(test_fracture_jacobian_fd tests/test_fracture_jacobian_fd.cpp)
 target_link_libraries(test_fracture_jacobian_fd PRIVATE opmflowgeomechanics)

@@ -28,16 +28,13 @@
 #include <opm/geomech/FlowGeoMechLinearSolverParameters.hpp>
 #include <opm/geomech/FractureMechHost.hpp>
 #include <opm/geomech/MechFlowMap.hpp>
-#include <opm/geomech/MechGridContext.hpp>
+#include <opm/geomech/MechFlowMap.hpp>
 #include <opm/geomech/FractureModel.hpp>
 #include <opm/geomech/MechOptions.hpp>
 #include <opm/simulators/linalg/WriteSystemMatrixHelper.hpp>
 #include <opm/simulators/utils/DeferredLoggingErrorHelpers.hpp>
 #include <opm/simulators/utils/NonRetryableError.hpp>
 
-#if HAVE_GEOMECH_MECH_COARSENING
-#include <opm/grid/cpgrid/GeometricCheck.hpp>
-#endif
 
 #include <opm/input/eclipse/Schedule/Schedule.hpp>
 
@@ -392,67 +389,7 @@ namespace Opm{
         //! Mechanics runs on its own grid when one was built, otherwise on
         //! the flow grid.
         const Grid& mechGrid() const {
-            return mechCtx_ ? mechCtx_->grid() : simulator_.vanguard().grid();
-        }
-
-        //! VEM needs a body without voids, cracks or hanging nodes; checked on
-        //! the whole grid on rank 0.
-        void checkMechGridIsGeometric_() const
-        {
-            const std::string mode = Parameters::Get<Parameters::MechGridCheck>();
-            if (mode == "off") {
-                return;
-            }
-#if !HAVE_GEOMECH_MECH_COARSENING
-            if (simulator_.gridView().comm().rank() == 0) {
-                OpmLog::info("Mechanics grid check skipped: needs a build with "
-                             "-DGEOMECH_MECH_COARSENING=ON");
-            }
-#else
-            if constexpr (std::is_same_v<Grid, Dune::CpGrid>) {
-                auto& grid = const_cast<Grid&>(this->mechGrid());
-                const auto& comm = simulator_.gridView().comm();
-                int fatal = 0;
-                int defects = 0;
-                std::string message;
-                if (comm.rank() == 0) {
-                    if (comm.size() > 1) {
-                        grid.switchToGlobalView();
-                    }
-                    const auto check = Dune::cpgrid::checkGeometric(grid);
-                    if (comm.size() > 1) {
-                        grid.switchToDistributedView();
-                    }
-                    // VEM needs every cell closed and edge-conformal: no defect is benign.
-                    fatal = !check.ok();
-                    defects = fatal;
-                    message = "Mechanics grid: " + check.summary();
-                }
-                fatal = comm.max(fatal);
-                defects = comm.max(defects);
-                if (comm.rank() == 0) {
-                    if (fatal && mode == "error") {
-                        OpmLog::error(message);
-                    } else if (defects) {
-                        OpmLog::warning(message);
-                    } else {
-                        OpmLog::info(message);
-                    }
-                }
-                if (fatal && mode == "error") {
-                    OPM_THROW_NOLOG(std::runtime_error,
-                                    "The mechanics grid is not a geometric body: voids, cracks, "
-                                    "broken cells or hanging nodes (see the log). Process with "
-                                    "--edge-conformal=true; --mech-grid-check=warn runs anyway.");
-                }
-            }
-#endif
-        }
-
-        //! Must be called before init().
-        void setMechGrid(const MechGridContext& ctx){
-            mechCtx_ = &ctx;
-            mechMap_ = ctx.map();
+            return simulator_.vanguard().grid();
         }
 
         void updatePotentialForces(bool relative_solve = true){
@@ -533,13 +470,6 @@ namespace Opm{
             } else if(smooth){
               mechPotentialForce_ = vem::smoothCellVector(simulator_.vanguard().grid(),mechPotentialForce_);
             }
-            // Smoothing belongs on the flow grid; the mechanics grid sees the
-            // volume-weighted mean, which keeps the load integral.
-            if(!mechMap_.isIdentity()){
-                mechMap_.restrict(mechPotentialForce_, mechPotentialForceMech_);
-                // Restriction only reaches cells whose flow children are local.
-                mechCtx_->communicate(mechPotentialForceMech_);
-            }
         }
 
         //! The load the mechanics solver assembles: flow cells when the grids
@@ -548,8 +478,6 @@ namespace Opm{
             return mechMap_.isIdentity() ? mechPotentialForce_ : mechPotentialForceMech_;
         }
 
-        //! Fields on the mechanics grid's own cells and vertices (output of a separate grid).
-        const MechGridContext* mechContext() const { return mechCtx_; }
         const MechFlowMap& mechFlowMap() const { return mechMap_; }
         const Dune::BlockVector<Dune::FieldVector<double,6>>& mechCellLinStress() const { return mechState_.stress; }
         const Dune::BlockVector<Dune::FieldVector<double,6>>& mechCellStrain() const { return mechState_.strain; }
@@ -805,10 +733,7 @@ namespace Opm{
             mechPotentialPressForce_.resize(numDof);
             mechPotentialPressForceFracture_.resize(numDof);
             // hopefully temperature and pressure initilized
-            if(!mechCtx_){
-                mechMap_ = MechFlowMap::identity(numDof);
-            }
-            checkMechGridIsGeometric_();
+            mechMap_ = MechFlowMap::identity(numDof);
 #if HAVE_MPI
             Opm::Elasticity::validateMechanicalPartition(this->mechGrid());
 #endif
@@ -834,41 +759,8 @@ namespace Opm{
             }
         };
 
-        //! The Cartesian arrays supply mechanics cells outside the flow grid.
-        void setMaterial(const std::vector<double>& ymodule,const std::vector<double>& pratio,
-                         const std::vector<double>* ymoduleCartesian = nullptr,
-                         const std::vector<double>* pratioCartesian = nullptr){
-            if(mechMap_.isIdentity()){
-                mechDisc_->setMaterial(ymodule,pratio);
-                return;
-            }
-            std::vector<double> ymodule_mech, pratio_mech;
-            mechMap_.restrict(ymodule, ymodule_mech);
-            mechMap_.restrict(pratio, pratio_mech);
-            if (ymoduleCartesian && pratioCartesian) {
-                const auto [fromDeck, fromNeighbours] =
-                    mechCtx_->fillMaterial(*ymoduleCartesian, *pratioCartesian,
-                                           ymodule_mech, pratio_mech);
-                if (fromDeck + fromNeighbours > 0) {
-                    OpmLog::info("Mechanics grid: cells outside the flow grid take YMODULE "
-                                 "and PRATIO from the deck (" + std::to_string(fromDeck)
-                                 + ") or, where the deck has none, from their neighbours ("
-                                 + std::to_string(fromNeighbours) + ")");
-                }
-            }
-            std::size_t noStiffness = 0;
-            for (const auto e : ymodule_mech) {
-                noStiffness += (e <= 0.0);
-            }
-            if (noStiffness > 0) {
-                OpmLog::warning("Mechanics grid: " + std::to_string(noStiffness)
-                                + " cells have no YMODULE (outside the flow grid, no deck value)");
-            }
-            mechCtx_->communicate(ymodule_mech);
-            mechCtx_->communicate(pratio_mech);
-            ymoduleMech_ = ymodule_mech;
-            pratioMech_ = pratio_mech;
-            mechDisc_->setMaterial(ymodule_mech,pratio_mech);
+        void setMaterial(const std::vector<double>& ymodule,const std::vector<double>& pratio){
+            mechDisc_->setMaterial(ymodule,pratio);
         }
         /// Displacement of a flow grid vertex.
         const Dune::FieldVector<double,3>& displacement(size_t vertexIndex) const{
@@ -1273,7 +1165,6 @@ namespace Opm{
         Opm::Elasticity::Vector mechRhs_;
         std::unique_ptr<Opm::Elasticity::VemDiscretisation<Grid>> mechDisc_;
         std::unique_ptr<Opm::Elasticity::MechLinearSolver<Grid>> mechLinSolver_;
-        const MechGridContext* mechCtx_{nullptr};
         FractureMechHost<TypeTag> fracHost_{simulator_};
     };
 }

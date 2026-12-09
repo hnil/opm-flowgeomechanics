@@ -46,7 +46,6 @@
 #include <opm/grid/common/CommunicationUtils.hpp>
 
 #include <opm/geomech/FractureModel.hpp>
-#include <opm/geomech/MechGridContext.hpp>
 
 #include <opm/simulators/flow/FlowProblemParameters.hpp>
 #include <opm/simulators/linalg/PropertyTree.hpp>
@@ -77,33 +76,8 @@ namespace Opm::Parameters {
     struct FractureParamFile {
         inline static std::string value{"notafile"};
     };
-    struct MechCoarsenFile {
-        inline static std::string value{"none"};
-    };
-    struct MechCoarsenMethod {
-        inline static std::string value{"auto"};
-    };
-    struct MechGrid {
-        inline static std::string value{"flow"};
-    };
-    struct MechGridVtu {
-        inline static std::string value{""};
-    };
-    struct MechFillHoles {
-        inline static bool value{true};
-    };
-    struct MechThinCellThickness {
-        inline static double value{0.0};
-    };
-
-    struct MechSectorFile {
-        inline static std::string value{"none"};
-    };
-    struct VtkWriteMechGrid {
+    struct MechPorosityCoupling {
         static constexpr bool value = false;
-    };
-    struct VtkMechGridInterval {
-        static constexpr int value = 1;
     };
 }
 
@@ -199,18 +173,7 @@ namespace Opm{
 
         static void registerParameters(){
             Base::registerParameters();
-	    Parameters::Register<Parameters::SaveAtDay>("write a checkpoint after the first sub-step reaching this day, also within a report step; load it with --load-step=<report step + 1>");
 	    Parameters::Register<Parameters::FractureParamFile>("json file defining fracture setting or alias: sequential_implicit (SeqMechFrac default), standard (PostSolve default, = standard_legacy), seq_fast, postsolve_nocap, seq_record, postsolve_record, sequential_implicit_legacy, standard_legacy");
-	    Parameters::Register<Parameters::MechCoarsenFile>("file of COARSEN records (I1 I2 J1 J2 K1 K2 NX NY NZ, one per line) giving a mechanics grid coarser than the flow grid");
-	    Parameters::Register<Parameters::VtkWriteMechGrid>("write VTK on a mechanics grid of its own (mech/ under the output directory), with the flow quantities where flow cells exist");
-	    Parameters::Register<Parameters::VtkMechGridInterval>("with --vtk-write-mech-grid, write every this many report steps (the first and the last are always written)");
-	    Parameters::Register<Parameters::MechSectorFile>("json file giving the mechanics grid as a box of the deck's grid with padding around it");
-	    Parameters::Register<Parameters::MechGridCheck>("check that the mechanics grid is a geometric body (no voids, cracks or hanging nodes): error, warn or off");
-	    Parameters::Register<Parameters::MechGrid>("mechanics grid: flow (the flow grid itself) or separate (rebuilt edge-conformal from the same corner points, so flow may be processed without --edge-conformal)");
-	    Parameters::Register<Parameters::MechGridVtu>("with --mech-grid=separate: write the mechanics grid to this .vtu file");
-	    Parameters::Register<Parameters::MechFillHoles>("with --mech-grid=separate: inactive cells with volume (MINPV, ACTNUM) become rock of the touching active cell below or above");
-	    Parameters::Register<Parameters::MechThinCellThickness>("collapse cells thinner than this (m) in the mechanics grid only, keeping the deck's LGRs; 0 is off; implies --mech-grid=separate");
-	    Parameters::Register<Parameters::MechCoarsenMethod>("how to build the mechanics grid: auto (collapse, with the corner-point checks where they apply), collapse (merge cells of the flow grid, one face between coarse cells), grdecl (corner-point description) or merge (keep every fine face)");
         }
 
         void finishInit(){

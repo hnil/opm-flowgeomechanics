@@ -30,8 +30,6 @@
 #include <opm/geomech/BlackoilGeoMechWellModel.hpp>
 #include <opm/geomech/GeoMechModel.hpp>
 #include <opm/geomech/FlowProblemGeoMech.hpp>
-#include <opm/geomech/MechFlowPartition.hpp>
-#include <opm/simulators/flow/flux/FluxActivation.hpp>
 #include <opm/models/discretization/common/baseauxiliarymodule.hh>
 #include <opm/simulators/wells/BlackoilWellModel.hpp>
 namespace Opm
@@ -49,39 +47,12 @@ namespace Properties
 } // namespace Properties
 } // namespace Opm
 
-namespace {
-// Main::runStatic, with the schedule's wells handed to the mechanics sector
-// partition, which runs while the vanguard is built.
-struct GeoMechMain : public Opm::Main
-{
-    using Opm::Main::Main;
-
-    template <class TypeTag>
-    int run()
-    {
-        int exitCode = EXIT_SUCCESS;
-        if (this->initialize_<TypeTag>(exitCode)) {
-            this->setupVanguard();
-            if (const auto& schedule = Opm::FlowGenericVanguard::modelParams_.eclSchedule_) {
-                Opm::MechPartition::SectorWells::capture(*schedule);
-            }
-            return Opm::flowMain<TypeTag>(argc_, argv_, outputCout_, outputFiles_);
-        }
-        return exitCode;
-    }
-};
-} // namespace
-
 int
 main(int argc, char** argv)
 {
 
     OPM_TIMEBLOCK(fullSimulation);
     using TypeTag = Opm::Properties::TTag::FlowProblemMechTemp;
-    // A mechanics grid of its own decides the flow partition too.
-    Opm::MechPartition::installFlowPartition<TypeTag>(argc, argv);
-    // The mechanics grid may extend past a USEFLUX sector.
-    Opm::retainBeforeUseFlux({"YMODULE", "PRATIO"});
-    auto mainObject = GeoMechMain(argc, argv);
-    return mainObject.run<TypeTag>();
+    auto mainObject = Opm::Main(argc, argv);
+    return mainObject.runStatic<TypeTag>();
 }

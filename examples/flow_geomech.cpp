@@ -29,7 +29,6 @@
 #include <opm/models/discretization/common/tpfalinearizer.hh>
 #include <opm/geomech/GeoMechModel.hpp>
 #include <opm/geomech/FlowProblemGeoMech.hpp>
-#include <opm/geomech/MechFlowPartition.hpp>
 #include <opm/models/discretization/common/baseauxiliarymodule.hh>
 #include <opm/simulators/wells/BlackoilWellModel.hpp>
 
@@ -72,8 +71,6 @@ main(int argc, char** argv)
 {
     OPM_TIMEBLOCK(fullSimulation);
     using TypeTag = Opm::Properties::TTag::FlowProblemMechNoTemp;
-    // A mechanics grid of its own decides the flow partition too.
-    Opm::MechPartition::installFlowPartition<TypeTag>(argc, argv);
     auto mainObject = Opm::Main(argc, argv);
     return mainObject.runStatic<TypeTag>();
 }
