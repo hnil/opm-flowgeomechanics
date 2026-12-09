@@ -16,51 +16,43 @@
   You should have received a copy of the GNU General Public License
   along with OPM.  If not, see <http://www.gnu.org/licenses/>.
 */
-
-#include <config.h>
-
+#include "config.h"
 #if USE_TRACY
-// #define DETAILED_PROFILING 1
 #endif
 
+#include <exception>
+#include <opm/simulators/flow/FlowProblem.hpp>
 #include <opm/simulators/flow/Main.hpp>
 
 #include <opm/models/blackoil/blackoillocalresidualtpfa.hh>
-#include <opm/models/discretization/common/baseauxiliarymodule.hh>
 #include <opm/models/discretization/common/tpfalinearizer.hh>
-
-#include <opm/simulators/flow/FlowProblem.hpp>
-#include <opm/simulators/wells/BlackoilWellModel.hpp>
-
-#include <opm/geomech/BlackoilGeomechWellModel.hpp>
-#include <opm/geomech/eclgeomechmodel.hh>
-#include <opm/geomech/eclproblemgeomech.hh>
-
 #include "MechTypeTag.hpp"
-
-#include <exception>
-
-// adding linearshe sould be chaning the update_ function in the same class
-// with condition that the error is reduced.  the trick is to be able to
-// recalculate the residual from here.  unsure where the timestepping is
-// done from suggestedtime??  suggestTimeStep is taken from newton solver in
-// problem.limitTimestep
-
-namespace Opm::Properties::TTag
+#include <opm/geomech/BlackoilGeomechWellModel.hpp>
+#include <opm/geomech/GeoMechModel.hpp>
+#include <opm/geomech/FlowProblemGeoMech.hpp>
+#include <opm/models/discretization/common/baseauxiliarymodule.hh>
+#include <opm/simulators/wells/BlackoilWellModel.hpp>
+namespace Opm
 {
-struct EclFlowProblemMechTemp
+namespace Properties
 {
-    using InheritsFrom = std::tuple<EclFlowProblemMech>;
-};
-} // namespace Opm::Properties::TTag
+    namespace TTag
+    {
+        struct FlowProblemMechTemp
+        {
+            using InheritsFrom = std::tuple<FlowProblemMech>;
+        };
+    } // namespace TTag
+
+} // namespace Properties
+} // namespace Opm
 
 int
 main(int argc, char** argv)
 {
+
     OPM_TIMEBLOCK(fullSimulation);
-
-    using TypeTag = Opm::Properties::TTag::EclFlowProblemMechTemp;
+    using TypeTag = Opm::Properties::TTag::FlowProblemMechTemp;
     auto mainObject = Opm::Main(argc, argv);
-
     return mainObject.runStatic<TypeTag>();
 }

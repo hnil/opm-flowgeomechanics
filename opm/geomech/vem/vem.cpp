@@ -17,26 +17,44 @@
   along with OPM.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <opm/geomech/vem/vem.hpp>
+#include "config.h"
 
+#include "vem.hpp"
+#include <opm/common/OpmLog/OpmLog.hpp>
 #include <algorithm>
 #include <array>
-#include <cassert>
+#include <assert.h>
 #include <cmath>
-#include <functional>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <set>
+#include <sstream>
 #include <stdexcept>
-#include <tuple>
-#include <utility>
-#include <vector>
 
-namespace
+using namespace std;
+using namespace vem;
+
+namespace vem
 {
+
+namespace {
+FaceQuadrature face_quadrature_ = FaceQuadrature::KITE;
+}
+void set_face_quadrature(FaceQuadrature q) { face_quadrature_ = q; }
+
+StabilityChoice check_stability_choice(int choice)
+{
+    if (choice == SIMPLE || choice == FEM_BBAR || choice == TRACE || choice == SMOOTH_HOURGLASS
+        || choice == CONTINUOUS_SIMPLE)
+        return static_cast<StabilityChoice>(choice);
+    throw invalid_argument("VEM stability choice " + to_string(choice)
+                           + " was removed or does not exist; use 1, 10, 14, 15 or 16");
+}
+FaceQuadrature face_quadrature() { return face_quadrature_; }
 
 // ============================================================================
 // Very basic helpers (since we here avoid having a defined point class)
@@ -51,7 +69,7 @@ void
 plc(const double* p1, const double* const p2, const double fac1, const double fac2, double* target)
 // ----------------------------------------------------------------------------
 {
-    std::transform(
+    transform(
         p1, p1 + Dim, p2, target, [fac1, fac2](double d1, double d2) { return d1 * fac1 + d2 * fac2; });
 }
 
@@ -60,11 +78,11 @@ plc(const double* p1, const double* const p2, const double fac1, const double fa
 // result as array
 // ('plc' = point linear combination)
 template <int Dim>
-std::array<double, Dim>
+array<double, Dim>
 plc(const double* const p1, const double* const p2, const double fac1, const double fac2)
 // ----------------------------------------------------------------------------
 {
-    std::array<double, Dim> result;
+    array<double, Dim> result;
     plc<Dim>(p1, p2, fac1, fac2, &result[0]);
     return result;
 }
@@ -72,7 +90,7 @@ plc(const double* const p1, const double* const p2, const double fac1, const dou
 // ----------------------------------------------------------------------------
 // Compute sum of two points, return result as array
 template <int Dim>
-std::array<double, Dim>
+array<double, Dim>
 pointsum(const double* const p1, const double* const p2)
 {
     return plc<Dim>(p1, p2, 1.0, 1.0);
@@ -94,7 +112,7 @@ pointsum(const double* const p1, const double* const p2, double* target)
 // ----------------------------------------------------------------------------
 // Compute difference of two points, return result as array
 template <int Dim>
-std::array<double, Dim>
+array<double, Dim>
 pointdiff(const double* const p1, const double* const p2)
 {
     return plc<Dim>(p1, p2, 1.0, -1.0);
@@ -116,7 +134,7 @@ pointdiff(const double* const p1, const double* const p2, double* target)
 // ----------------------------------------------------------------------------
 // Compute mean of two points, return result as array
 template <int Dim>
-std::array<double, Dim>
+array<double, Dim>
 pointmean(const double* const p1, const double* const p2)
 {
     return plc<Dim>(p1, p2, 0.5, 0.5);
@@ -140,20 +158,19 @@ double
 norm(const double* const v)
 // ----------------------------------------------------------------------------
 {
-    const double sumsquared = std::accumulate(
-        v, v + Dim, 0.0, [](const double acc, const double el) { return acc + el * el; });
-
-    return std::sqrt(sumsquared);
+    const double sumsquared
+        = accumulate(v, v + Dim, 0.0, [](double acc, double el) { return acc + el * el; });
+    return sqrt(sumsquared);
 }
 
 // ----------------------------------------------------------------------------
 // Compute L2-norm of a N-dimensional vector
 template <int Dim>
 double
-norm(const std::array<double, Dim>& arr)
+norm(const array<double, Dim>& arr)
 {
     return norm<Dim>(&arr[0]);
-}
+};
 // ----------------------------------------------------------------------------
 
 
@@ -165,22 +182,22 @@ norm(const std::array<double, Dim>& arr)
 // Compute centroid (i.e. geometric center) of (approximately) planar face
 // embedded in 2D or 2D space, return result as array
 template <int Dim>
-std::array<double, Dim> face_centroid(const double* const points, const int num_points);
-
+array<double, Dim> face_centroid(const double* const points, const int num_points);
 template <>
-std::array<double, 2>
+array<double, 2>
 face_centroid<2>(const double* const points, const int num_points)
 {
-    return vem::centroid_2D(points, num_points);
+    return centroid_2D(points, num_points);
 }
-
 template <>
-std::array<double, 3>
+array<double, 3>
 face_centroid<3>(const double* const points, const int num_points)
 {
-    return vem::centroid_2D_3D(points, num_points);
+    return centroid_2D_3D(points, num_points);
 }
 // ----------------------------------------------------------------------------
+
+
 
 // ----------------------------------------------------------------------------
 // Compute determinant of 3D matrix, given pointer to its three rows (or columns)
@@ -190,29 +207,27 @@ determinant3D(const double* const c1, const double* const c2, const double* cons
 {
     return c1[0] * (c2[1] * c3[2] - c2[2] * c3[1]) - c1[1] * (c2[0] * c3[2] - c2[2] * c3[0])
         + c1[2] * (c2[0] * c3[1] - c2[1] * c3[0]);
-}
+};
 
 // ----------------------------------------------------------------------------
 // Compute the "average" point of a number of points in N-dimensional space,
 // defined as the coordinate mean of the points.  Note that this point is not
 // necessarily the same as the geometric centroid.
 template <int Dim>
-std::array<double, Dim>
+array<double, Dim>
 point_average(const double* const corners, const int num_corners)
 // ----------------------------------------------------------------------------
 {
-    auto result = std::array<double, Dim> {};
-    result.fill(0.0);
+    array<double, Dim> result;
+    fill(result.begin(), result.end(), 0.0);
 
     // accumulate coordinate values
-    for (int i = 0; i != num_corners; ++i) {
+    for (int i = 0; i != num_corners; ++i)
         pointsum<Dim>(&result[0], &corners[Dim * i], &result[0]);
-    }
 
     // divide by number of corners
-    for (auto& c : result) {
+    for (auto& c : result)
         c /= num_corners;
-    }
 
     return result;
 }
@@ -221,18 +236,16 @@ point_average(const double* const corners, const int num_corners)
 // Pick a selection of points from those listed in 'pts', and return them
 // consecutively in a vector
 template <int Dim>
-std::vector<double>
+vector<double>
 pick_points(const double* const pts, const int* const p_ixs, int num_points)
 // ----------------------------------------------------------------------------
 {
-    std::vector<double> result;
+    vector<double> result;
     result.reserve(Dim * num_points);
 
-    for (int i = 0; i != num_points; ++i) {
-        for (int d = 0; d != Dim; ++d) {
+    for (int i = 0; i != num_points; ++i)
+        for (int d = 0; d != Dim; ++d)
             result.push_back(pts[p_ixs[i] * Dim + d]);
-        }
-    }
 
     return result;
 }
@@ -260,16 +273,40 @@ triarea(const double* const c1, const double* const c2, const double* const c3)
 // Computes the normal of a triangle embedded in 3D space.  The normal
 // returned is scaled by the area of the triangle.
 // (This function only makes sense in 3D, so no template on dimension used.)
-std::array<double, 3>
+array<double, 3>
 trinormal(const double* const c1, const double* const c2, const double* const c3)
 // ----------------------------------------------------------------------------
 {
-    const std::array<double, 3> v1 {c2[0] - c1[0], c2[1] - c1[1], c2[2] - c1[2]};
-    const std::array<double, 3> v2 {c3[0] - c1[0], c3[1] - c1[1], c3[2] - c1[2]};
+    const array<double, 3> v1 {c2[0] - c1[0], c2[1] - c1[1], c2[2] - c1[2]};
+    const array<double, 3> v2 {c3[0] - c1[0], c3[1] - c1[1], c3[2] - c1[2]};
 
     // return the cross product
-    return std::array<double, 3> {
+    return array<double, 3> {
         v1[1] * v2[2] - v1[2] * v2[1], v1[2] * v2[0] - v1[0] * v2[2], v1[0] * v2[1] - v1[1] * v2[0]};
+}
+
+// corner_mask flags the face nodes that are grid corners; null, or none flagged, means all are
+bool
+has_hanging_nodes(const char* const corner_mask, const int n)
+{
+    return corner_mask && std::find(corner_mask, corner_mask + n, 0) != corner_mask + n
+        && std::find(corner_mask, corner_mask + n, 1) != corner_mask + n;
+}
+
+// Mean of a face's corners, the fan centre; fv indexes corners.
+array<double, 3>
+fan_centre(const double* const corners, const int* const fv, const int m, const char* const corner_mask)
+{
+    const char* const mask = has_hanging_nodes(corner_mask, m) ? corner_mask : nullptr;
+    int nc = 0;
+    for (int k = 0; k != m; ++k)
+        nc += !mask || mask[k];
+    array<double, 3> c {0, 0, 0};
+    for (int k = 0; k != m; ++k)
+        if (!mask || mask[k])
+            for (int d = 0; d != 3; ++d)
+                c[d] += corners[3 * fv[k] + d] / nc;
+    return c;
 }
 
 // ----------------------------------------------------------------------------
@@ -290,51 +327,50 @@ trinormal(const double* const c1, const double* const c2, const double* const c3
 //         the face, and the remaining 2*Dim values are the coordinates of the
 //         corner points of the triangle.
 template <int Dim>
-std::vector<std::vector<double>>
+vector<vector<double>>
 tessellate_face(const double* const corners,
                 const int num_corners,
-                const bool skip_if_tri = true,
-                double* centroid = nullptr)
+                bool skip_if_tri = true,
+                double* centroid = nullptr,
+                const char* const corner_mask = nullptr)
 // ----------------------------------------------------------------------------
 {
-    if (skip_if_tri && (num_corners == 3)) {
+    if (skip_if_tri && num_corners == 3)
         // the face is already a triangle - no need to split it up
-        return {std::vector<double>(corners, corners + Dim * num_corners)};
-    }
+        return {vector<double>(corners, corners + Dim * num_corners)};
 
-    // compute face centroid
-    const std::array<double, Dim> center = face_centroid<Dim>(corners, num_corners);
+    // the centre comes from the face's grid corners, not its hanging nodes
+    vector<double> cpts;
+    if (has_hanging_nodes(corner_mask, num_corners))
+        for (int c = 0; c != num_corners; ++c)
+            if (corner_mask[c])
+                cpts.insert(cpts.end(), &corners[Dim * c], &corners[Dim * (c + 1)]);
+    const array<double, Dim> center = cpts.empty()
+        ? face_centroid<Dim>(corners, num_corners)
+        : face_centroid<Dim>(cpts.data(), int(cpts.size()) / Dim);
 
-    if (centroid != nullptr) {
-        std::copy(center.begin(), center.end(), centroid);
-    }
+    if (centroid != nullptr)
+        copy(center.begin(), center.end(), centroid);
 
-    std::vector<std::vector<double>> result;
-    result.reserve(2 * num_corners);
-
+    vector<vector<double>> result;
     for (int c = 0; c != num_corners; ++c) {
         const int cnext = (c + 1) % num_corners;
 
         // midpoint between current and next corner point (along edge)
-        const std::array<double, Dim> midpt = pointmean<Dim>(&corners[Dim * c], &corners[Dim * cnext]);
-
+        const array<double, Dim> midpt = pointmean<Dim>(&corners[Dim * c], &corners[Dim * cnext]);
         // insert first triangle
-        {
-            auto& tri = result.emplace_back(center.begin(), center.end());
-
-            tri.insert(tri.end(), &corners[Dim * c], &corners[Dim * (c + 1)]);
-            tri.insert(tri.end(), &midpt[0], &midpt[Dim]);
-        }
+        vector<double> tri(center.begin(), center.end());
+        tri.insert(tri.end(), &corners[Dim * c], &corners[Dim * (c + 1)]);
+        tri.insert(tri.end(), &midpt[0], &midpt[Dim]);
+        result.push_back(tri);
 
         // insert second triangle
-        {
-            auto& tri = result.emplace_back(center.begin(), center.end());
-
-            tri.insert(tri.end(), &midpt[0], &midpt[Dim]);
-            tri.insert(tri.end(), &corners[Dim * cnext], &corners[Dim * (cnext + 1)]);
-        }
+        tri.clear();
+        tri.insert(tri.end(), center.begin(), center.end());
+        tri.insert(tri.end(), &midpt[0], &midpt[Dim]);
+        tri.insert(tri.end(), &corners[Dim * cnext], &corners[Dim * (cnext + 1)]);
+        result.push_back(tri);
     }
-
     return result;
 }
 
@@ -351,20 +387,26 @@ tessellate_face(const double* const corners,
 //         of one triangle in the tessellation. The vertices of each triangle are
 //         listed in counterclockwise order.
 template <int Dim>
-std::vector<std::vector<double>>
-tessellate_face(const std::vector<double>& corners, bool skip_if_tri = true)
+vector<vector<double>>
+tessellate_face(const vector<double>& corners,
+                bool skip_if_tri = true,
+                double* centroid = nullptr,
+                const char* const corner_mask = nullptr)
 // ----------------------------------------------------------------------------
 {
-    return tessellate_face<Dim>(&corners[0], corners.size() / Dim, skip_if_tri);
+    return tessellate_face<Dim>(&corners[0], corners.size() / Dim, skip_if_tri, centroid, corner_mask);
 }
 
 // ----------------------------------------------------------------------------
 template <int Dim>
 double
-face_integral_impl(const double* const corners, const int num_corners, const double* corner_values)
+face_integral_impl(const double* const corners,
+                   const int num_corners,
+                   const double* corner_values,
+                   const char* const corner_mask = nullptr)
 // ----------------------------------------------------------------------------
 {
-    const auto tris = tessellate_face<Dim>(&corners[0], num_corners, false);
+    const auto tris = tessellate_face<Dim>(&corners[0], num_corners, false, nullptr, corner_mask);
 
     assert(int(tris.size()) == 2 * num_corners);
 
@@ -381,7 +423,6 @@ face_integral_impl(const double* const corners, const int num_corners, const dou
         result += triarea<Dim>(&t1[0], &t1[Dim], &t1[2 * Dim]) * fval1;
         result += triarea<Dim>(&t2[0], &t2[Dim], &t2[2 * Dim]) * fval2;
     }
-
     return result;
 }
 
@@ -400,75 +441,68 @@ face_integral_impl(const double* const corners, const int num_corners, const dou
 // @param result Pointer to the memory location where the result will be stored.
 // @param fac Optional scaling factor to apply to the result. Default value is 1.
 void
-matmul(const double* const data1,
+matmul(const double* data1,
        const int r1,
        const int c1,
-       const bool transposed1,
-       const double* const data2,
+       bool transposed1,
+       const double* data2,
        const int r2,
        const int c2,
-       const bool transposed2,
+       bool transposed2,
        double* result,
-       const double fac = 1.0)
+       const double fac = 1)
 // ----------------------------------------------------------------------------
 {
-    const auto dim1 = transposed1 ? std::make_pair(c1, r1) : std::make_pair(r1, c1);
-    const auto dim2 = transposed2 ? std::make_pair(c2, r2) : std::make_pair(r2, c2);
-    const auto stride1 = transposed1 ? std::make_pair(1, c1) : std::make_pair(c1, 1);
-    const auto stride2 = transposed2 ? std::make_pair(1, c2) : std::make_pair(c2, 1);
+    const pair<int, int> dim1 = transposed1 ? make_pair(c1, r1) : make_pair(r1, c1);
+    const pair<int, int> dim2 = transposed2 ? make_pair(c2, r2) : make_pair(r2, c2);
+    const pair<int, int> stride1 = transposed1 ? make_pair(1, c1) : make_pair(c1, 1);
+    const pair<int, int> stride2 = transposed2 ? make_pair(1, c2) : make_pair(c2, 1);
 
-    if (dim1.second != dim2.first) {
-        throw std::invalid_argument("Matrices are not compatible for multiplication.");
-    }
+    if (dim1.second != dim2.first)
+        throw invalid_argument("Matrices are not compatible for multiplication.");
 
     const int num_elements = dim1.first * dim2.second;
-    std::fill(result, result + num_elements, 0);
+    fill(result, result + num_elements, 0);
 
-    for (int r = 0; r != dim1.first; ++r) {
-        for (int c = 0; c != dim2.second; ++c) {
-            for (int k = 0; k != dim1.second; ++k) {
+    for (int r = 0; r != dim1.first; ++r)
+        for (int c = 0; c != dim2.second; ++c)
+            for (int k = 0; k != dim1.second; ++k)
                 result[r * dim2.second + c] += data1[r * stride1.first + k * stride1.second]
                     * data2[k * stride2.first + c * stride2.second];
-            }
-        }
-    }
 
     // Multiply matrix by a scalar factor, if requested
-    if (fac != 1.0) {
-        std::for_each(result, result + num_elements, [fac](double& e) { e *= fac; });
-    }
+    if (fac != 1.0)
+        for_each(result, result + num_elements, [fac](double& e) { e *= fac; });
 }
 
 // ----------------------------------------------------------------------------
-// Computes the matrix multiplication between two matrices and returns the result as a
-// vector.
+// Computes the matrix multiplication between two matrices and returns the result as a vector.
 //
 // @param data1 pointer to the data of the first matrix
 // @param r1 number of rows of the first matrix
 // @param c1 number of columns of the first matrix
-// @param transposed1 flag indicating whether the first matrix should be transposed before
-// multiplication
+// @param transposed1 flag indicating whether the first matrix should be transposed before multiplication
 // @param data2 pointer to the data of the second matrix
 // @param r2 number of rows of the second matrix
 // @param c2 number of columns of the second matrix
-// @param transposed2 flag indicating whether the second matrix should be transposed
-// before multiplication
+// @param transposed2 flag indicating whether the second matrix should be transposed before
+// multiplication
 // @param fac scaling factor applied to the multiplication (default is 1)
 //
 // @return a vector containing the result of the multiplication
-std::vector<double>
-matmul(const double* const data1,
+vector<double>
+matmul(const double* data1,
        const int r1,
        const int c1,
-       const bool transposed1,
-       const double* const data2,
+       bool transposed1,
+       const double* data2,
        const int r2,
        const int c2,
-       const bool transposed2,
-       const double fac = 1.0)
+       bool transposed2,
+       const double fac = 1)
 // ----------------------------------------------------------------------------
 {
-    std::vector<double> result((transposed1 ? c1 : r1) * (transposed2 ? r2 : c2));
+    vector<double> result((transposed1 ? c1 : r1) * (transposed2 ? r2 : c2));
     matmul(data1, r1, c1, transposed1, data2, r2, c2, transposed2, &result[0], fac);
     return result;
 }
@@ -477,50 +511,45 @@ matmul(const double* const data1,
 // compute the trace of a (full) matrix A, whose elements are stored in a vector
 // (row-major or column-major order does not really matter here).
 double
-trace(const std::vector<double>& A)
+trace(const vector<double>& A)
 // ----------------------------------------------------------------------------
 {
     const auto N = std::size_t(std::sqrt(A.size()));
     assert(N * N == A.size()); // should be a square matrix
 
     double result = 0;
-    for (std::size_t i = 0; i < N; ++i) {
+    for (std::size_t i = 0; i < N; ++i)
         result += A[i + N * i];
-    }
 
     return result;
 }
 
 // ----------------------------------------------------------------------------
 // extract the diagonal elements of a matrix
-std::vector<double>
-diag_elems(const std::vector<double>& A)
+vector<double>
+diag_elems(const vector<double>& A)
 // ----------------------------------------------------------------------------
 {
-    const int N = static_cast<int>(std::sqrt(A.size()));
-
-    std::vector<double> result(N, 0.0);
-    for (int i = 0; i != N; ++i) {
+    const int N = int(sqrt(A.size()));
+    vector<double> result(N, 0);
+    for (int i = 0; i != N; ++i)
         result[i] = A[i * N + i];
-    }
-
     return result;
 }
+
+
 
 // ----------------------------------------------------------------------------
 // Compute the trace of the inverse matrix.  The function only works correctly
 // for positive symmetric matrices
 double
-invtrace(const std::vector<double>& A)
+invtrace(const vector<double>& A)
 // ----------------------------------------------------------------------------
 {
     const auto diag = diag_elems(A);
-
     double result = 0;
-    for (int i = 0; i != (int)diag.size(); ++i) {
+    for (int i = 0; i != (int)diag.size(); ++i)
         result += 1.0 / diag[i];
-    }
-
     return result;
 }
 
@@ -528,17 +557,16 @@ invtrace(const std::vector<double>& A)
 // Identity matrix of size N, returned as a vector of lenght N^2 containing.
 // its elements (row-major or column-major order is equivalent here).
 // The matrix is multiplied by the number 'fac' before being returned.
-std::vector<double>
+vector<double>
 identity_matrix(const double fac, const int N)
 // ----------------------------------------------------------------------------
 {
     // create zero matrix
-    std::vector<double> result(N * N, 0);
+    vector<double> result(N * N, 0);
 
     // fill in diagonal elements with the value 'fac'
-    for (int i = 0; i != N; ++i) {
+    for (int i = 0; i != N; ++i)
         result[i + N * i] = fac;
-    }
 
     // return the result
     return result;
@@ -548,46 +576,140 @@ identity_matrix(const double fac, const int N)
 // Compute the VEM stability term for a given 2D or 3D element.
 // This is a very simple term that is described in (Gain, 2014)
 // DOI:10.1016/j.cma.2014.05.005
-// @@TODO: find a better estimate for S
-std::vector<double>
+vector<double>
 compute_S(const std::vector<double>& Nc,
           const std::vector<double>& D,
           const int num_corners,
           const double volume,
-          const int dim,
-          const vem::StabilityChoice stability_choice)
+          const int dim)
 // ----------------------------------------------------------------------------
 {
-    assert((dim == 2) || (dim == 3));
-    assert((stability_choice == vem::StabilityChoice::SIMPLE)
-           || (stability_choice == vem::StabilityChoice::HARMONIC));
-
+    assert(dim == 2 || dim == 3);
     const int r = dim * num_corners;
     const int c = dim == 2 ? 3 : 6;
     const auto NtN = matmul(&Nc[0], r, c, true, &Nc[0], r, c, false);
 
-    // const double alpha = 1;  // @@ use this line for comparison with vemmech
-    const double alpha = (stability_choice == vem::StabilityChoice::SIMPLE)
-        ? volume * trace(D) / trace(NtN)
-        : // from Gain et al. 2014
-        (1 / 9.0) * volume * trace(D) * invtrace(NtN); // Andersen et al. 2017
+    const double alpha = volume * trace(D) / trace(NtN);
 
     return identity_matrix(alpha, dim * num_corners);
 }
 
+std::vector<double> getStabilityMatrix(vem::StabilityChoice stability_choice,
+                                       const std::vector<double>& Nc,
+                                       const std::vector<double>& D,
+                                       int num_nodes, double volume, int dim)
+{
+    if (stability_choice != SIMPLE && stability_choice != CONTINUOUS_SIMPLE)
+        throw logic_error("stabilization choice " + std::to_string(int(stability_choice))
+                          + " needs its S computed by the caller");
+    return compute_S(Nc, D, num_nodes, volume, dim);
+}
+
 // ----------------------------------------------------------------------------
-std::vector<double>
-compute_S_D_recipe(const std::vector<double>& EWcDWct, const int dofs, const double volume)
+// Trace stabilization  kappa * mu * sum_F |E|/|F| int_F |grad_F w|^2, w piecewise linear on the
+// face fan around the vertex mean.  Scales with the face, not the cell, so short edges and small
+// faces keep their stiffness; mu only, so no volumetric locking from S.
+constexpr double trace_stab_factor = 0.25;
+
+vector<double>
+compute_S_trace_3D(const double* const corners,
+                   const int num_corners,
+                   const int* const faces,
+                   const int* const num_face_edges,
+                   const int num_faces,
+                   const double volume,
+                   const double young,
+                   const double poisson,
+                   const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
-    std::vector<double> result(dofs * dofs, 0);
-
-    const double h = cbrt(volume); // diameter of cell scales with cube root of volume
-    for (int i = 0; i != dofs; ++i) {
-        result[i + dofs * i] = std::max(h, EWcDWct[i + dofs * i]); // extract diagonal from matrix
+    const int n = 3 * num_corners;
+    const double mu = young / (2 * (1 + poisson));
+    vector<double> S(n * n, 0.0);
+    for (int f = 0, pos = 0; f != num_faces; pos += num_face_edges[f++]) {
+        const int m = num_face_edges[f];
+        const int* const fv = &faces[pos];
+        const char* const fmask = corner_mask && has_hanging_nodes(corner_mask + pos, m) ? corner_mask + pos : nullptr;
+        const array<double, 3> c = fan_centre(corners, fv, m, fmask);
+        int nc = 0;
+        for (int k = 0; k != m; ++k)
+            nc += !fmask || fmask[k];
+        double area = 0;
+        vector<array<double, 9>> kloc(m); // per fan triangle (centre, a, b)
+        for (int i = 0; i != m; ++i) {
+            const double* pa = &corners[3 * fv[i]];
+            const double* pb = &corners[3 * fv[(i + 1) % m]];
+            const double* P[3] = {&c[0], pa, pb};
+            const array<double, 3> u {pa[0] - c[0], pa[1] - c[1], pa[2] - c[2]};
+            const array<double, 3> v {pb[0] - c[0], pb[1] - c[1], pb[2] - c[2]};
+            const double A = 0.5 * norm<3>(array<double, 3> {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]});
+            area += A;
+            for (int a = 0; a != 3; ++a)
+                for (int b = 0; b != 3; ++b) {
+                    // P1 stiffness: (e_a . e_b) / (4A), e_a the edge opposite vertex a
+                    double ea[3], eb[3];
+                    for (int d = 0; d != 3; ++d) {
+                        ea[d] = P[(a + 2) % 3][d] - P[(a + 1) % 3][d];
+                        eb[d] = P[(b + 2) % 3][d] - P[(b + 1) % 3][d];
+                    }
+                    kloc[i][3 * a + b] = A > 0 ? (ea[0] * eb[0] + ea[1] * eb[1] + ea[2] * eb[2]) / (4 * A) : 0.0;
+                }
+        }
+        if (area <= 0)
+            continue;
+        const double coef = trace_stab_factor * mu * volume / area;
+        // scalar face matrix on the face vertices, the centre eliminated as the vertex mean
+        vector<double> Kf(m * m, 0.0);
+        for (int i = 0; i != m; ++i) {
+            const int loc[3] = {-1, i, (i + 1) % m};
+            for (int a = 0; a != 3; ++a)
+                for (int b = 0; b != 3; ++b) {
+                    const double k = coef * kloc[i][3 * a + b];
+                    for (int r = 0; r != m; ++r) {
+                        const double wa = loc[a] < 0 ? (!fmask || fmask[r] ? 1.0 / nc : 0.0)
+                                                     : (r == loc[a] ? 1.0 : 0.0);
+                        if (wa == 0.0)
+                            continue;
+                        for (int s2 = 0; s2 != m; ++s2) {
+                            const double wb = loc[b] < 0 ? (!fmask || fmask[s2] ? 1.0 / nc : 0.0)
+                                                         : (s2 == loc[b] ? 1.0 : 0.0);
+                            Kf[r * m + s2] += k * wa * wb;
+                        }
+                    }
+                }
+        }
+        for (int r = 0; r != m; ++r)
+            for (int s2 = 0; s2 != m; ++s2)
+                for (int d = 0; d != 3; ++d)
+                    S[(3 * fv[r] + d) * n + 3 * fv[s2] + d] += Kf[r * m + s2];
     }
+    return S;
+}
 
-    return result;
+// ----------------------------------------------------------------------------
+// 2D version: kappa * mu * sum_e |E|/|e| int_e |d_t w|^2
+vector<double>
+compute_S_trace_2D(const double* const corners, const int num_corners, const double area,
+                   const double young, const double poisson)
+// ----------------------------------------------------------------------------
+{
+    const int n = 2 * num_corners;
+    const double mu = young / (2 * (1 + poisson));
+    vector<double> S(n * n, 0.0);
+    for (int i = 0; i != num_corners; ++i) {
+        const int j = (i + 1) % num_corners;
+        const double le = hypot(corners[2 * j] - corners[2 * i], corners[2 * j + 1] - corners[2 * i + 1]);
+        if (le <= 0)
+            continue;
+        const double k = trace_stab_factor * mu * area / (le * le);
+        for (int d = 0; d != 2; ++d) {
+            S[(2 * i + d) * n + 2 * i + d] += k;
+            S[(2 * j + d) * n + 2 * j + d] += k;
+            S[(2 * i + d) * n + 2 * j + d] -= k;
+            S[(2 * j + d) * n + 2 * i + d] -= k;
+        }
+    }
+    return S;
 }
 
 // ----------------------------------------------------------------------------
@@ -595,19 +717,20 @@ compute_S_D_recipe(const std::vector<double>& EWcDWct, const int dofs, const dou
 // of intermediary matrices and values, as defined in (Gain, 2014)
 // DOI:10.1016/j.cma.2014.05.005
 void
-final_assembly(const std::vector<double>& Wc,
-               const std::vector<double>& D,
-               const std::vector<double>& Nc,
-               const std::vector<double>& ImP,
-               const vem::StabilityChoice stability_choice,
+final_assembly(const vector<double>& Wc,
+               const vector<double>& D,
+               const vector<double>& Nc,
+               const vector<double>& ImP,
+               const vector<double>& corners,
+               const StabilityChoice stability_choice,
                const double volume,
                const double num_nodes,
                const double dim,
-               double* target)
+               double* target,
+               const vector<double>* S_given = nullptr)
 // ----------------------------------------------------------------------------
 {
-    assert((dim == 2) || (dim == 3));
-
+    assert(dim == 2 || dim == 3);
     const int lsdim = (dim == 2) ? 3 : 6; // dimension of "linear strain space"
     const int totdim = dim * num_nodes; // total number of unknowns
 
@@ -615,23 +738,24 @@ final_assembly(const std::vector<double>& Wc,
     const auto DWct = matmul(&D[0], lsdim, lsdim, false, &Wc[0], totdim, lsdim, true);
     const auto EWcDWct = matmul(&Wc[0], totdim, lsdim, false, &DWct[0], lsdim, totdim, false, volume);
 
-    const auto S = (stability_choice == vem::StabilityChoice::D_RECIPE)
-        ? compute_S_D_recipe(EWcDWct, totdim, volume)
-        : compute_S(Nc, D, num_nodes, volume, dim, stability_choice);
+    std::vector<double> S = S_given ? *S_given
+        : getStabilityMatrix(stability_choice, Nc, D, num_nodes, volume, dim);
+
 
     const auto SImP = matmul(&S[0], totdim, totdim, false, &ImP[0], totdim, totdim, false);
     const auto ImpSImp = matmul(&ImP[0], totdim, totdim, true, &SImP[0], totdim, totdim, false);
-
     assert(EWcDWct.size() == ImpSImp.size());
 
     // add conformance and stability term, and write result to target
-    std::transform(EWcDWct.begin(), EWcDWct.end(), ImpSImp.begin(), target, std::plus<> {});
+    transform(EWcDWct.begin(), EWcDWct.end(), ImpSImp.begin(), target, [](double a, double b) {
+        return a + b;
+    });
 }
 
 // ----------------------------------------------------------------------------
 template <class T>
 void
-append(std::vector<T>& target, const std::vector<T>& elems)
+append(vector<T>& target, const vector<T>& elems)
 // ----------------------------------------------------------------------------
 {
     target.insert(target.end(), elems.begin(), elems.end());
@@ -640,20 +764,20 @@ append(std::vector<T>& target, const std::vector<T>& elems)
 // ----------------------------------------------------------------------------
 // Create the sub-matrix associated with a particular 2D node; used to assemble
 // Nr, Nc, Wr and Wc, which all have the same basic structure
-std::vector<double>
+vector<double>
 matentry_2D(const double e1, const double e2, const double e3, const double e4)
 // ----------------------------------------------------------------------------
 {
     // return the matrix [e1,  0, e2;
     //                     0, e1, e4]
     // in row-major order
-    return {e1, 0.0, e2, 0.0, e3, e4};
+    return vector<double> {e1, 0, e2, 0, e3, e4};
 }
 
 // ----------------------------------------------------------------------------
 // Create the sub-matrix associated with a particular 3D node; used to assemble
 // Nr, Nc, Wr and Wc, which all have the same basic structure
-std::vector<double>
+vector<double>
 matentry_3D(const double e1,
             const double e2,
             const double e3,
@@ -665,8 +789,10 @@ matentry_3D(const double e1,
             const double e9)
 // ----------------------------------------------------------------------------
 {
-    return {e1, 0.0, 0.0, e2, 0.0, e3, 0.0, e4, 0.0, e5, e6, 0.0, 0.0, 0.0, e7, 0.0, e8, e9};
+
+    return vector<double> {e1, 0, 0, e2, 0, e3, 0, e4, 0, e5, e6, 0, 0, 0, e7, 0, e8, e9};
 }
+
 
 // ----------------------------------------------------------------------------
 // Compute and distribute the impact of a 2D force applied to a given 2D element
@@ -680,27 +806,24 @@ compute_bodyforce_2D(const double* const points,
                      double* target)
 // ----------------------------------------------------------------------------
 {
-    // @@ for the time being, do nothing
-    const auto coords = pick_points<2>(points, cell_corners, number_cell_faces);
+    auto coords = pick_points<2>(points, cell_corners, number_cell_faces);
 
     const auto tris = tessellate_face<2>(&coords[0], number_cell_faces, false);
     assert(int(tris.size()) == 2 * number_cell_faces);
 
     // note: in the list of tesselated faces, the triangles associated with node 'i'
     // are tris[i-1] and tris[i].  Hence the somewhat complicated indexing below.
-    for (int c = 0; c != 2 * number_cell_faces; ++c) {
-        for (int d = 0; d != 2; ++d) {
+    for (int c = 0; c != 2 * number_cell_faces; ++c)
+        for (int d = 0; d != 2; ++d)
             target[2 * ((c / 2 + c % 2) % number_cell_faces) + d]
                 += bforce[d] * triarea<2>(&tris[c][0], &tris[c][2], &tris[c][4]);
-        }
-    }
 }
 
 // ----------------------------------------------------------------------------
 // Compute and distribute the impact of a 2D force applied to a given edge
 // such that the full impact of the force is equal to the sum of the forces
 // appliedat its two end nodes.
-std::array<double, 4>
+array<double, 4>
 compute_applied_forces_2D(
     const double* const points, const int n1, const int n2, const double fx, const double fy)
 // ----------------------------------------------------------------------------
@@ -725,22 +848,21 @@ compute_applied_forces_3D(const double* const points,
                           const int num_neumann_faces,
                           const int* neumann_faces,
                           const double* const neumann_forces,
-                          double* b_global)
+                          double* b_global,
+                          const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
     for (int nf = 0; nf != num_neumann_faces; ++nf) {
         const int nfc = num_face_corners[neumann_faces[nf]];
-        const int ix_start = std::accumulate(num_face_corners, num_face_corners + neumann_faces[nf], 0);
+        const int ix_start = accumulate(num_face_corners, num_face_corners + neumann_faces[nf], 0);
         const auto face_corners_loc = pick_points<3>(points, &face_corners[ix_start], nfc);
-        const auto tris = tessellate_face<3>(&face_corners_loc[0], nfc, false);
-
+        const auto tris = tessellate_face<3>(&face_corners_loc[0], nfc, false, nullptr,
+                                             corner_mask ? corner_mask + ix_start : nullptr);
         for (int c = 0; c != 2 * nfc; ++c) { // two relevant triangles per corner
             const double area = triarea<3>(&tris[c][0], &tris[c][3], &tris[c][6]);
             const int corner = (c / 2 + c % 2) % nfc;
-
-            for (int d = 0; d != 3; ++d) {
+            for (int d = 0; d != 3; ++d)
                 b_global[3 * face_corners[ix_start + corner] + d] += neumann_forces[3 * nf + d] * area;
-            }
         }
     }
 }
@@ -762,29 +884,26 @@ compute_bodyforce_3D(const double* const points,
                      const int num_faces,
                      const double* const centroid,
                      const double* const bforce, // 3D body force
-                     double* b_global) // global right-hand side
+                     double* b_global, // global right-hand side
+                     const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
     int fcorner_start = 0;
     for (int f = 0; f != num_faces; ++f) {
         const int nfc = num_face_corners[f];
-        const auto tris
-            = tessellate_face<3>(pick_points<3>(points, face_corners + fcorner_start, nfc), false);
-
-        assert(static_cast<int>(tris.size()) == nfc * 2);
-
+        const auto tris = tessellate_face<3>(pick_points<3>(points, face_corners + fcorner_start, nfc), false,
+                                             nullptr, corner_mask ? corner_mask + fcorner_start : nullptr);
+        assert(int(tris.size()) == nfc * 2);
         for (int c = 0; c != nfc; ++c) {
             // the following two triangles in the tesselation pertain to corner 'c'.
             const auto t1 = tris[2 * c];
             const auto t2 = (c == 0) ? tris.back() : tris[2 * c - 1];
-            const double vol1 = vem::tetrahedron_volume(&t1[0], &t1[3], &t1[6], &centroid[0]);
-            const double vol2 = vem::tetrahedron_volume(&t2[0], &t2[3], &t2[6], &centroid[0]);
-
+            const double vol1 = tetrahedron_volume(&t1[0], &t1[3], &t1[6], &centroid[0]);
+            const double vol2 = tetrahedron_volume(&t2[0], &t2[3], &t2[6], &centroid[0]);
             for (int d = 0; d != 3; ++d) {
                 b_global[3 * face_corners[fcorner_start + c] + d] += (vol1 + vol2) * bforce[d];
             }
         }
-
         fcorner_start += nfc;
     }
 }
@@ -793,108 +912,84 @@ compute_bodyforce_3D(const double* const points,
 // Eliminate degrees of freedom associated with Dirichlet boundary conditions.
 // The original system (A and b) will be modified/reduced accordingly.
 void
-reduce_system(std::vector<std::tuple<int, int, double>>& A,
-              std::vector<double>& b,
+reduce_system(vector<tuple<int, int, double>>& A,
+              vector<double>& b,
               const int num_fixed_dofs,
               const int* const fixed_dof_ixs,
               const double* const fixed_dof_values)
 // ----------------------------------------------------------------------------
 {
     // check input
-    if (!std::is_sorted(fixed_dof_ixs, fixed_dof_ixs + num_fixed_dofs)) {
-        throw std::invalid_argument {"The indices of fixed degrees of freedom must be "
-                                     "provided in ascending order."};
-    }
+    if (!is_sorted(fixed_dof_ixs, fixed_dof_ixs + num_fixed_dofs))
+        throw invalid_argument("The indices of fixed degrees of freedom must be "
+                               "provided in ascending order.");
 
     // sort entries of A into columns
-    std::cout << "Reducing system: moving elements to right hand side" << std::endl;
 
-    std::sort(A.begin(), A.end(), [](const auto& aa, const auto& bb) {
-        return std::get<1>(aa) < std::get<1>(bb);
-    });
+    sort(A.begin(), A.end(), [](const auto& aa, const auto& bb) { return get<1>(aa) < get<1>(bb); });
 
     // eliminate columns associated with fixed dofs (move value to b)
     auto cur_end = A.begin();
     for (int i = 0; i != num_fixed_dofs; ++i) {
         const int dof = fixed_dof_ixs[i];
-
         // find the range of the elements whose column index equal 'dof'
-        auto start = std::lower_bound(
-            cur_end, A.end(), dof, [](const auto& a, int value) { return std::get<1>(a) < value; });
-
-        if (start != A.end() && std::get<1>(*start) == dof) {
-            cur_end
-                = std::find_if(start, A.end(), [dof](const auto& a) { return std::get<1>(a) != dof; });
-
-            for (; start != cur_end; ++start) {
-                b[std::get<0>(*start)] -= std::get<2>(*start) * fixed_dof_values[i];
-            }
+        auto start = lower_bound(
+            cur_end, A.end(), dof, [](const auto& a, int value) { return get<1>(a) < value; });
+        if (start != A.end() && get<1>(*start) == dof) {
+            cur_end = find_if(start, A.end(), [dof](const auto& a) { return get<1>(a) != dof; });
+            for (; start != cur_end; ++start)
+                b[get<0>(*start)] -= get<2>(*start) * fixed_dof_values[i];
         }
     }
 
     // determine renumbering
-    std::cout << "Reducing system: determining renumbering" << std::endl;
-
-    std::vector<int> keep(b.size());
-    std::iota(keep.begin(), keep.end(), 0);
-    std::vector<int> renum {};
+    vector<int> keep(b.size());
+    iota(keep.begin(), keep.end(), 0);
+    vector<int> renum;
     renum.reserve(b.size());
 
-    std::set_difference(keep.begin(),
-                        keep.end(),
-                        fixed_dof_ixs,
-                        fixed_dof_ixs + num_fixed_dofs,
-                        std::back_inserter(renum));
+    set_difference(
+        keep.begin(), keep.end(), fixed_dof_ixs, fixed_dof_ixs + num_fixed_dofs, back_inserter(renum));
 
     const int discard_flag = b.size() + 1;
-    std::vector<int> renum_inv(b.size(), discard_flag);
-    for (int i = 0; i != int(renum.size()); ++i) {
+    vector<int> renum_inv(b.size(), discard_flag);
+    for (int i = 0; i != int(renum.size()); ++i)
         renum_inv[renum[i]] = i;
-    }
 
     // eliminate rows associated with fixed dofs and renumber
-    std::cout << "Reducing system: eliminating entries" << std::endl;
-    A.erase(std::remove_if(A.begin(),
-                           A.end(),
-                           [&discard_flag, &renum_inv](const std::tuple<int, int, double>& el) {
-                               return renum_inv[std::get<0>(el)] == discard_flag
-                                   || renum_inv[std::get<1>(el)] == discard_flag;
-                           }),
+    A.erase(remove_if(A.begin(),
+                      A.end(),
+                      [&discard_flag, &renum_inv](const tuple<int, int, double>& el) {
+                          return renum_inv[get<0>(el)] == discard_flag
+                              || renum_inv[get<1>(el)] == discard_flag;
+                      }),
             A.end());
-
-    std::transform(A.begin(), A.end(), A.begin(), [&renum_inv](const std::tuple<int, int, double>& el) {
-        return std::tuple<int, int, double> {
-            renum_inv[std::get<0>(el)], renum_inv[std::get<1>(el)], std::get<2>(el)};
+    transform(A.begin(), A.end(), A.begin(), [&renum_inv](const tuple<int, int, double>& el) {
+        return tuple<int, int, double> {renum_inv[get<0>(el)], renum_inv[get<1>(el)], get<2>(el)};
     });
 
-    for (int i = 0; i != int(renum.size()); ++i) {
+    for (int i = 0; i != int(renum.size()); ++i)
         b[i] = b[renum[i]];
-    }
 
     b.resize(renum.size());
-    std::cout << "Reducing system: FINISHED" << std::endl;
 }
 
 void
-set_boundary_conditions(std::vector<std::tuple<int, int, double>>& A,
-                        std::vector<double>& b,
+set_boundary_conditions(vector<tuple<int, int, double>>& A,
+                        vector<double>& b,
                         const int num_fixed_dofs,
                         const int* const fixed_dof_ixs,
                         const double* const fixed_dof_values)
 // ----------------------------------------------------------------------------
 {
     // check input
-    if (!std::is_sorted(fixed_dof_ixs, fixed_dof_ixs + num_fixed_dofs)) {
-        throw std::invalid_argument {"The indices of fixed degrees of freedom must be "
-                                     "provided in ascending order."};
-    }
+    if (!is_sorted(fixed_dof_ixs, fixed_dof_ixs + num_fixed_dofs))
+        throw invalid_argument("The indices of fixed degrees of freedom must be "
+                               "provided in ascending order.");
 
     // sort entries of A into columns
-    std::cout << "Setboundary conditions: by trivial equations" << std::endl;
 
-    std::sort(A.begin(), A.end(), [](const auto& aa, const auto& bb) {
-        return std::get<1>(aa) < std::get<1>(bb);
-    });
+    sort(A.begin(), A.end(), [](const auto& aa, const auto& bb) { return get<1>(aa) < get<1>(bb); });
 
     // eliminate columns associated with fixed dofs (move value to b)
     // not changing the matrix, just the right hand side??
@@ -902,63 +997,49 @@ set_boundary_conditions(std::vector<std::tuple<int, int, double>>& A,
     for (int i = 0; i != num_fixed_dofs; ++i) {
         const int dof = fixed_dof_ixs[i];
         // find the range of the elements whose column index equal 'dof'
-        auto start = std::lower_bound(
-            cur_end, A.end(), dof, [](const auto& a, int value) { return std::get<1>(a) < value; });
-
-        if (start != A.end() && std::get<1>(*start) == dof) {
-            cur_end
-                = std::find_if(start, A.end(), [dof](const auto& a) { return std::get<1>(a) != dof; });
-
+        auto start = lower_bound(
+            cur_end, A.end(), dof, [](const auto& a, int value) { return get<1>(a) < value; });
+        if (start != A.end() && get<1>(*start) == dof) {
+            cur_end = find_if(start, A.end(), [dof](const auto& a) { return get<1>(a) != dof; });
             for (; start != cur_end; ++start) {
-                b[std::get<0>(*start)] -= std::get<2>(*start) * fixed_dof_values[i];
-                std::get<2>(*start) = 0; // set matrix element to zero
+                b[get<0>(*start)] -= get<2>(*start) * fixed_dof_values[i];
+                get<2>(*start) = 0; // set matrix element to zero
             }
         }
     }
 
 
     // determine renumbering
-    std::cout << "Sett boundary condititions in matrix and rhs" << std::endl;
-
-    std::vector<int> keep(b.size());
-    std::iota(keep.begin(), keep.end(), 0);
-
-    std::vector<int> renum {};
+    vector<int> keep(b.size());
+    iota(keep.begin(), keep.end(), 0);
+    vector<int> renum;
     renum.reserve(b.size());
 
-    std::set_difference(keep.begin(),
-                        keep.end(),
-                        fixed_dof_ixs,
-                        fixed_dof_ixs + num_fixed_dofs,
-                        std::back_inserter(renum));
+    set_difference(
+        keep.begin(), keep.end(), fixed_dof_ixs, fixed_dof_ixs + num_fixed_dofs, back_inserter(renum));
 
     const int discard_flag = b.size() + 1;
-    std::vector<int> renum_inv(b.size(), discard_flag);
-    for (int i = 0; i != int(renum.size()); ++i) {
+    vector<int> renum_inv(b.size(), discard_flag);
+    for (int i = 0; i != int(renum.size()); ++i)
         renum_inv[renum[i]] = i;
-    }
 
     // eliminate rows associated with fixed dofs and renumber
     for (auto& el : A) {
-        const bool is_diag = std::get<0>(el) == std::get<1>(el);
-        const bool is_dof = (renum_inv[std::get<0>(el)] == discard_flag)
-            || (renum_inv[std::get<1>(el)] == discard_flag);
-
+        bool is_diag = get<0>(el) == get<1>(el);
+        bool is_dof = (renum_inv[get<0>(el)] == discard_flag) || (renum_inv[get<1>(el)] == discard_flag);
         if (is_dof) {
             if (is_diag) {
-                std::get<2>(el) = 1;
+                get<2>(el) = 1;
             } else {
-                std::get<2>(el) = 0;
+                get<2>(el) = 0;
             }
         }
     }
-
     for (int i = 0; i != num_fixed_dofs; ++i) {
         const int dof = fixed_dof_ixs[i];
         b[dof] = fixed_dof_values[i];
     }
 
-    std::cout << "Setting boundary conditions in matrix and rhs: FINISHED" << std::endl;
 }
 
 // ----------------------------------------------------------------------------
@@ -966,39 +1047,31 @@ set_boundary_conditions(std::vector<std::tuple<int, int, double>>& A,
 // given faces (which refer to the global indexing of the nodes).
 // Write this local indexing into the `indexing` output argument, and return a
 // map from global to local indexing.
-std::map<int, int>
+map<int, int>
 global_to_local_indexing(const int* const faces,
                          const int* const num_face_edges,
                          const int num_faces,
-                         std::vector<int>& indexing)
+                         vector<int>& indexing)
 // ----------------------------------------------------------------------------
 {
     // determine number of references to vertices
-    const int faces_len = std::accumulate(num_face_edges, num_face_edges + num_faces, 0);
+    const int faces_len = accumulate(num_face_edges, num_face_edges + num_faces, 0);
 
     // by creating a set, we keep only unique (global) node indices, sorted.
-    const auto unique_elements = std::set<int> {faces, faces + faces_len};
+    const set<int> unique_elements(faces, faces + faces_len);
 
     // copying the sorted list of unique indices to the 'indexing' variable,
     // which is an output variable of this function
-    indexing.assign(unique_elements.begin(), unique_elements.end());
+    indexing = vector<int>(unique_elements.begin(), unique_elements.end());
 
     // return a map to facilitate global-to-local indexing
-    std::map<int, int> reindex;
-    for (int i = 0; i != int(indexing.size()); ++i) {
+    map<int, int> reindex;
+    for (int i = 0; i != int(indexing.size()); ++i)
         reindex[indexing[i]] = i;
-    }
 
     return reindex;
 }
 
-// ----------------------------------------------------------------------------
-double
-element_volume_2D(const double* const corners, const int num_faces)
-// ----------------------------------------------------------------------------
-{
-    return vem::face_integral(corners, num_faces, 2);
-}
 
 // ----------------------------------------------------------------------------
 // Compute the q-values that are related to virtual basis function integrals
@@ -1007,11 +1080,11 @@ element_volume_2D(const double* const corners, const int num_faces)
 // DOI:10.1016/j.cma.2014.05.005
 // It is expected that the corners are listed in anti-clockwise order around the
 // element.
-std::vector<double>
+vector<double>
 compute_q_2D(const double* const corners, const int num_corners)
 // ----------------------------------------------------------------------------
 {
-    std::vector<double> result(num_corners * 2, 0); // matrix dimension: num_corners x 2
+    vector<double> result(num_corners * 2, 0); // matrix dimension: num_corners x 2
 
     // (half of) the common factor outside the integral: 1 / (2 |E|)
     const double fac = 1.0 / (4 * element_volume_2D(corners, num_corners));
@@ -1019,8 +1092,8 @@ compute_q_2D(const double* const corners, const int num_corners)
     // loop over faces (edges) and compute \phi integrated over the edge, and add
     // it to the q-functions associated with the indicent nodes
     for (int i = 0, inext = 1; i != num_corners; ++i, inext = (i + 1) % num_corners) {
-        const std::array<double, 2> scaled_normal {(corners[2 * inext + 1] - corners[2 * i + 1]),
-                                                   -(corners[2 * inext + 0] - corners[2 * i + 0])};
+        const array<double, 2> scaled_normal {(corners[2 * inext + 1] - corners[2 * i + 1]),
+                                              -(corners[2 * inext + 0] - corners[2 * i + 0])};
 
         for (int d = 0; d != 2; ++d) {
             result[i * 2 + d] += fac * scaled_normal[d];
@@ -1032,75 +1105,160 @@ compute_q_2D(const double* const corners, const int num_corners)
 }
 
 // ----------------------------------------------------------------------------
+// Vector areas of the fan triangles (vertex mean, p_i, p_i+1) of a face, oriented
+// along the given outward normal; 3*m values.
+vector<double>
+fan_vector_areas(const double* const corners,
+                 const int* const fcorners,
+                 const int m,
+                 const double* const normal,
+                 const char* const corner_mask)
+// ----------------------------------------------------------------------------
+{
+    const array<double, 3> c = fan_centre(corners, fcorners, m, corner_mask);
+    vector<double> res(3 * m);
+    double dot = 0;
+    for (int i = 0; i != m; ++i) {
+        const double* p = &corners[3 * fcorners[i]];
+        const double* q = &corners[3 * fcorners[(i + 1) % m]];
+        const array<double, 3> u {p[0] - c[0], p[1] - c[1], p[2] - c[2]};
+        const array<double, 3> v {q[0] - c[0], q[1] - c[1], q[2] - c[2]};
+        res[3 * i + 0] = 0.5 * (u[1] * v[2] - u[2] * v[1]);
+        res[3 * i + 1] = 0.5 * (u[2] * v[0] - u[0] * v[2]);
+        res[3 * i + 2] = 0.5 * (u[0] * v[1] - u[1] * v[0]);
+        for (int d = 0; d != 3; ++d)
+            dot += res[3 * i + d] * normal[d];
+    }
+    if (dot < 0)
+        for (auto& x : res)
+            x = -x;
+    return res;
+}
+
+// ----------------------------------------------------------------------------
+// Volume enclosed by the fan triangulation of the faces (divergence theorem).
+double
+fan_volume(const double* const corners,
+           const int num_corners,
+           const int* const faces,
+           const int* const num_face_edges,
+           const int num_faces,
+           const vector<double>& outward_normals,
+           const char* const corner_mask)
+// ----------------------------------------------------------------------------
+{
+    const array<double, 3> o = point_average<3>(corners, num_corners);
+    double vol = 0;
+    for (int f = 0, pos = 0; f != num_faces; pos += num_face_edges[f++]) {
+        const int m = num_face_edges[f];
+        const char* const fmask = corner_mask && has_hanging_nodes(corner_mask + pos, m) ? corner_mask + pos : nullptr;
+        const auto tris = fan_vector_areas(corners, &faces[pos], m, &outward_normals[3 * f], fmask);
+        const array<double, 3> c = fan_centre(corners, &faces[pos], m, fmask);
+        for (int i = 0; i != m; ++i) {
+            const double* p = &corners[3 * faces[pos + i]];
+            const double* q = &corners[3 * faces[pos + (i + 1) % m]];
+            for (int d = 0; d != 3; ++d)
+                vol += tris[3 * i + d] * (c[d] + p[d] + q[d] - 3 * o[d]) / 9.0;
+        }
+    }
+    return vol;
+}
+
+// ----------------------------------------------------------------------------
 // Compute the q-values that are related to virtual basis function integrals
 // over element faces in 3D.  These are used as intermediary values when
 // assembling the 2D stiffness matrix for a given element.  See (Gain, 2014)
 // DOI:10.1016/j.cma.2014.05.005
-std::vector<double>
+vector<double>
 compute_q_3D(const double* const corners,
              const int num_corners,
              const int* const faces,
              const int* const num_face_edges,
              const int num_faces,
              const double volume,
-             const std::vector<double>& outward_normals)
+             const vector<double>& outward_normals,
+             const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
-    std::vector<double> result(num_corners * 3, 0); // the vector of q
+    vector<double> result(num_corners * 3, 0); // the vector of q
 
     // common factor outside the integral: 1 / (2 |E|)
     const double fac = 1.0 / (2 * volume);
+
+    if (face_quadrature_ == FaceQuadrature::TRIANGULATED) {
+        // P1 on the fan (corner mean, p_i, p_i+1): int_tri phi n = A n / 3 per triangle vertex,
+        // the centre carrying 1/nc of each face corner
+        int pos = 0;
+        for (int f = 0; f != num_faces; pos += num_face_edges[f++]) {
+            const int m = num_face_edges[f];
+            const char* const fmask = corner_mask && has_hanging_nodes(corner_mask + pos, m) ? corner_mask + pos : nullptr;
+            const auto tris = fan_vector_areas(corners, &faces[pos], m, &outward_normals[3 * f], fmask);
+            int nc = 0;
+            for (int k = 0; k != m; ++k)
+                nc += !fmask || fmask[k];
+            for (int i = 0; i != m; ++i) {
+                const int a = faces[pos + i], b = faces[pos + (i + 1) % m];
+                for (int d = 0; d != 3; ++d) {
+                    const double w = fac * tris[3 * i + d] / 3.0;
+                    result[3 * a + d] += w;
+                    result[3 * b + d] += w;
+                    for (int k = 0; k != m; ++k)
+                        if (!fmask || fmask[k])
+                            result[3 * faces[pos + k] + d] += w / nc;
+                }
+            }
+        }
+        return result;
+    }
 
     // loop over faces, an accumulate q-values for the associated vertices
     int cur_vertex_ix = 0;
     for (int f = 0; f != num_faces; ++f) {
         const auto facecorners = pick_points<3>(corners, &faces[cur_vertex_ix], num_face_edges[f]);
         const double* const normal = &outward_normals[3 * f];
-        std::vector<double> cvals(num_face_edges[f], 0);
+        vector<double> cvals(num_face_edges[f], 0);
         for (int e = 0; e != num_face_edges[f]; ++e, ++cur_vertex_ix) {
             fill(cvals.begin(), cvals.end(), 0);
             cvals[e] = 1; // indicate which basis function we are integrating
 
-            const double phi = vem::face_integral(&facecorners[0], num_face_edges[f], 3, &cvals[0]);
+            const double phi = face_integral(&facecorners[0], num_face_edges[f], 3, &cvals[0],
+                                             corner_mask ? corner_mask + cur_vertex_ix - e : nullptr);
             for (int d = 0; d != 3; ++d) {
                 result[3 * faces[cur_vertex_ix] + d] += fac * phi * normal[d];
             }
         }
     }
-
     return result;
 }
 
 // ----------------------------------------------------------------------------
 // Computes the Nr matrix for a given 2D element
 // (See Gain 2014, DOI:10.1016/j.cma.2014.05.005)
-std::vector<double>
+vector<double>
 compute_Nr_2D(const double* const corners, const int num_corners)
 
 // ----------------------------------------------------------------------------
 {
-    const std::array<double, 2> midpoint = point_average<2>(corners, num_corners);
+    const array<double, 2> midpoint = point_average<2>(corners, num_corners);
 
-    std::vector<double> result;
+    vector<double> result;
     result.reserve(6 * num_corners);
 
-    for (int i = 0; i != num_corners; ++i) {
+    for (int i = 0; i != num_corners; ++i)
         append(result,
                matentry_2D(1, corners[2 * i + 1] - midpoint[1], 1, -(corners[2 * i] - midpoint[0])));
-    }
-
     return result;
 }
 
 // ----------------------------------------------------------------------------
 // Computes the Nr matrix for a given 3D element
 // (See Gain 2014, DOI:10.1016/j.cma.2014.05.005)
-std::vector<double>
+vector<double>
 compute_Nr_3D(const double* const corners, const int num_corners)
 // ----------------------------------------------------------------------------
 {
-    const std::array<double, 3> midpoint = point_average<3>(corners, num_corners);
-    std::vector<double> result;
+    const array<double, 3> midpoint = point_average<3>(corners, num_corners);
+    vector<double> result;
     result.reserve(18 * num_corners);
 
     for (int i = 0; i != num_corners; ++i)
@@ -1121,12 +1279,12 @@ compute_Nr_3D(const double* const corners, const int num_corners)
 // ----------------------------------------------------------------------------
 // Computes the Nc matrix for a given 3D element
 // (See Gain 2014, DOI:10.1016/j.cma.2014.05.005)
-std::vector<double>
+vector<double>
 compute_Nc_3D(const double* const corners, const int num_corners)
 // ----------------------------------------------------------------------------
 {
-    const std::array<double, 3> mid = point_average<3>(corners, num_corners);
-    std::vector<double> result;
+    const array<double, 3> mid = point_average<3>(corners, num_corners);
+    vector<double> result;
     result.reserve(18 * num_corners);
 
     for (int i = 0; i != num_corners; ++i)
@@ -1146,39 +1304,37 @@ compute_Nc_3D(const double* const corners, const int num_corners)
 // ----------------------------------------------------------------------------
 // Computes the Nc matrix for a given 2D element
 // (See Gain 2014, DOI:10.1016/j.cma.2014.05.005)
-std::vector<double>
+vector<double>
 compute_Nc_2D(const double* const corners, const int num_corners)
 // ----------------------------------------------------------------------------
 {
-    const std::array<double, 2> midpoint = point_average<2>(corners, num_corners);
-    std::vector<double> result;
+    const array<double, 2> midpoint = point_average<2>(corners, num_corners);
+    vector<double> result;
     result.reserve(6 * num_corners);
 
-    for (int i = 0; i != num_corners; ++i) {
+    for (int i = 0; i != num_corners; ++i)
         append(result,
                matentry_2D(corners[2 * i] - midpoint[0],
                            corners[2 * i + 1] - midpoint[1],
                            corners[2 * i + 1] - midpoint[1],
                            corners[2 * i] - midpoint[0]));
-    }
-
     return result;
 }
 
 // ----------------------------------------------------------------------------
 // Computes the Wc matrix for a given 3D element
 // (See Gain 2014, DOI:10.1016/j.cma.2014.05.005)
-std::vector<double>
-compute_Wr_3D(const std::vector<double>& q)
+vector<double>
+compute_Wr_3D(const vector<double>& q)
 // ----------------------------------------------------------------------------
 {
     const int num_corners = q.size() / 3;
     const double ncinv = 1.0 / num_corners;
     assert(num_corners * 3 == int(q.size()));
-    std::vector<double> result;
+    vector<double> result;
     result.reserve(18 * num_corners);
 
-    for (int i = 0; i != num_corners; ++i) {
+    for (int i = 0; i != num_corners; ++i)
         append(result,
                matentry_3D(ncinv,
                            q[3 * i + 1],
@@ -1189,22 +1345,20 @@ compute_Wr_3D(const std::vector<double>& q)
                            ncinv,
                            -q[3 * i + 1],
                            q[3 * i]));
-    }
-
     return result;
 }
 
 // ----------------------------------------------------------------------------
 // Computes the Wr matrix for a given 2D element
 // (See Gain 2014, DOI:10.1016/j.cma.2014.05.005)
-std::vector<double>
-compute_Wr_2D(const std::vector<double>& q)
+vector<double>
+compute_Wr_2D(const vector<double>& q)
 // ----------------------------------------------------------------------------
 {
     const int num_corners = q.size() / 2;
     assert(num_corners * 2 == int(q.size())); // should have even number of elements
 
-    std::vector<double> result;
+    vector<double> result;
     result.reserve(6 * num_corners);
 
     for (int i = 0; i != num_corners; ++i)
@@ -1216,16 +1370,16 @@ compute_Wr_2D(const std::vector<double>& q)
 // ----------------------------------------------------------------------------
 // Computes the Wc matrix for a given 3D element
 // (See Gain 2014, DOI:10.1016/j.cma.2014.05.005)
-std::vector<double>
-compute_Wc_3D(const std::vector<double>& q)
+vector<double>
+compute_Wc_3D(const vector<double>& q)
 // ----------------------------------------------------------------------------
 {
     const int num_corners = q.size() / 3;
     assert(num_corners * 3 == int(q.size()));
-    std::vector<double> result;
+    vector<double> result;
     result.reserve(18 * num_corners);
 
-    for (int i = 0; i != num_corners; ++i) {
+    for (int i = 0; i != num_corners; ++i)
         append(result,
                matentry_3D(2 * q[3 * i],
                            q[3 * i + 1],
@@ -1236,27 +1390,24 @@ compute_Wc_3D(const std::vector<double>& q)
                            2 * q[3 * i + 2],
                            q[3 * i + 1],
                            q[3 * i]));
-    }
-
     return result;
 }
 
 // ----------------------------------------------------------------------------
 // Computes the Wc matrix for a given 2D element
 // (See Gain 2014, DOI:10.1016/j.cma.2014.05.005)
-std::vector<double>
-compute_Wc_2D(const std::vector<double>& q)
+vector<double>
+compute_Wc_2D(const vector<double>& q)
 // ----------------------------------------------------------------------------
 {
     const int num_corners = q.size() / 2;
     assert(num_corners * 2 == int(q.size())); // should have even number of elements
 
-    std::vector<double> result;
+    vector<double> result;
     result.reserve(6 * num_corners);
 
-    for (int i = 0; i != num_corners; ++i) {
+    for (int i = 0; i != num_corners; ++i)
         append(result, matentry_2D(2 * q[2 * i], q[2 * i + 1], 2 * q[2 * i + 1], q[2 * i]));
-    }
 
     return result;
 }
@@ -1267,7 +1418,7 @@ compute_Wc_2D(const std::vector<double>& q)
 // The D matrix is obtained from the 3x3 elasticity tensor matrix (in Voigt)
 // notation by multiplying the last row and last column by 2 (so the lower
 // right element ends up being multiplied by 4 in total).
-std::vector<double>
+vector<double>
 compute_D_2D(const double young, const double poisson)
 // ----------------------------------------------------------------------------
 {
@@ -1276,7 +1427,7 @@ compute_D_2D(const double young, const double poisson)
     // Note that element (3,3) is four times higher than what may be sometimes
     // be seen in literature.   This is because of using half the value for shear
     // elements when using voigt notation.
-    std::vector<double> result {
+    vector<double> result {
         1 - poisson, poisson, 0, poisson, 1 - poisson, 0, 0, 0, 2 * (1 - 2 * poisson)};
 
     // multiply by the constant factor
@@ -1291,7 +1442,7 @@ compute_D_2D(const double young, const double poisson)
 // The D matrix is obtained from the 6x6 elasticity tensor matrix (in Voigt)
 // notation by multiplying the last three rows and last three columns by 2
 // (so the lower right 3x3 element block ends up being multiplied by 4 in total).
-std::vector<double>
+vector<double>
 compute_D_3D(const double young, const double poisson)
 // ----------------------------------------------------------------------------
 {
@@ -1300,12 +1451,12 @@ compute_D_3D(const double young, const double poisson)
     // Note that element (3,3) is four times higher than what may be sometimes
     // be seen in literature.   This is because of using half the value for shear
     // elements when using voigt notation.
-    std::vector<double> result {1 - poisson,           poisson, poisson, 0, 0, 0,       poisson,
-                                1 - poisson,           poisson, 0,       0, 0, poisson, poisson,
-                                1 - poisson,           0,       0,       0, 0, 0,       0,
-                                2 * (1 - 2 * poisson), 0,       0,       0, 0, 0,       0,
-                                2 * (1 - 2 * poisson), 0,       0,       0, 0, 0,       0,
-                                2 * (1 - 2 * poisson)};
+    vector<double> result {1 - poisson,           poisson, poisson, 0, 0, 0,       poisson,
+                           1 - poisson,           poisson, 0,       0, 0, poisson, poisson,
+                           1 - poisson,           0,       0,       0, 0, 0,       0,
+                           2 * (1 - 2 * poisson), 0,       0,       0, 0, 0,       0,
+                           2 * (1 - 2 * poisson), 0,       0,       0, 0, 0,       0,
+                           2 * (1 - 2 * poisson)};
 
     // multiply by the constant factor
     for_each(result.begin(), result.end(), [fac](double& d) { d *= fac; });
@@ -1316,11 +1467,11 @@ compute_D_3D(const double young, const double poisson)
 // ----------------------------------------------------------------------------
 // Compute the matrix corresponding to (I - P), as described in
 // (Gain, 2014) DOI:10.1016/j.cma.2014.05.005.
-std::vector<double>
-compute_ImP(const std::vector<double>& Nr,
-            const std::vector<double>& Nc,
-            const std::vector<double>& Wr,
-            const std::vector<double>& Wc,
+vector<double>
+compute_ImP(const vector<double>& Nr,
+            const vector<double>& Nc,
+            const vector<double>& Wr,
+            const vector<double>& Wc,
             const int dim)
 // ----------------------------------------------------------------------------
 {
@@ -1335,26 +1486,25 @@ compute_ImP(const std::vector<double>& Nr,
 
     // We want to compute I-P, which equals I-(Pr+Pc)
 
-    std::vector<double> result = identity_matrix(1, N * dim);
+    vector<double> result = identity_matrix(1, N * dim);
 
     assert(result.size() == Pr.size());
 
-    for (int i = 0; i != int(result.size()); ++i) {
+    for (int i = 0; i != int(result.size()); ++i)
         result[i] -= (Pr[i] + Pc[i]);
-    }
 
     return result;
 }
 
 // ----------------------------------------------------------------------------
 bool
-is_behind_face(const std::array<double, 3>& point,
+is_behind_face(const array<double, 3>& point,
                const double* const face_normal,
                const double* const face_centroid)
 // ----------------------------------------------------------------------------
 {
     const double tol = 1e-13;
-    const std::array<double, 3> v {
+    const array<double, 3> v {
         face_centroid[0] - point[0], face_centroid[1] - point[1], face_centroid[2] - point[2]};
     return (v[0] * face_normal[0] + v[1] * face_normal[1] + v[2] * face_normal[2]) + tol > 0;
 }
@@ -1362,18 +1512,15 @@ is_behind_face(const std::array<double, 3>& point,
 
 // ----------------------------------------------------------------------------
 bool
-is_star_point(const std::array<double, 3>& point,
-              const std::vector<double>& face_normals,
-              const std::vector<double>& face_centroids)
+is_star_point(const array<double, 3>& point,
+              const vector<double>& face_normals,
+              const vector<double>& face_centroids)
 // ----------------------------------------------------------------------------
 {
     const int N = (int)face_normals.size() / 3;
-    for (int i = 0; i != N; ++i) {
-        if (!is_behind_face(point, &face_normals[3 * i], &face_centroids[3 * i])) {
+    for (int i = 0; i != N; ++i)
+        if (!is_behind_face(point, &face_normals[3 * i], &face_centroids[3 * i]))
             return false;
-        }
-    }
-
     return true;
 }
 
@@ -1381,114 +1528,195 @@ is_star_point(const std::array<double, 3>& point,
 // NB, the face normals must be _unit_ normals (not scaled by face area)
 // in order for this algorithm to work as intended.
 //
-// @@ NB: The algorithm assumes planar faces, which is not always guaranteed in
-// reality.  If it proves that the obtained star point creates inconsistencies
-// in some settings, one might have to tessellate the faces into planar triangles first
-std::array<double, 3>
-identify_star_point(const std::array<double, 3>& point,
-                    const std::vector<double>& face_normals,
-                    const std::vector<double>& face_centroids)
+// Assumes planar faces; warped faces may need tessellating into triangles first.
+array<double, 3>
+identify_star_point(const array<double, 3>& point,
+                    const vector<double>& face_normals,
+                    const vector<double>& face_centroids)
 // ----------------------------------------------------------------------------
 {
     const int N = (int)face_normals.size() / 3;
     const int max_iter = 20 * N; // presumably enough for most realistic cases?
 
-    std::array<double, 3> result(point);
+    array<double, 3> result(point);
     int count = 0;
     for (int i = 0; i != max_iter; ++i) {
         const int f_ix = i % N;
         if (!is_behind_face(result, &face_normals[3 * f_ix], &face_centroids[3 * f_ix])) {
             count = 0;
-            // std::cout << "Averga point not insize cell " << std::endl;
             //  projecting the point onto the plane defined by the normal and the centroid
             const double proj = (result[0] - face_centroids[3 * f_ix]) * face_normals[3 * f_ix]
                 + (result[1] - face_centroids[3 * f_ix + 1]) * face_normals[3 * f_ix + 1]
                 + (result[2] - face_centroids[3 * f_ix + 2]) * face_normals[3 * f_ix + 2];
-
-            for (int ii = 0; ii != 3; ++ii) {
+            for (int ii = 0; ii != 3; ++ii)
                 result[ii] -= 1.1 * proj * face_normals[3 * f_ix + ii]; // move slightly past plane
-            }
         }
-
-        if (++count == N) {
+        if (++count == N)
             break;
-        }
     }
-
     if (count != N) {
-        throw std::runtime_error("Unable to find a star point for cell.");
+        std::ostringstream os;
+        os << "Unable to find a star point for cell. faces=" << N
+           << " start=(" << point[0] << ',' << point[1] << ',' << point[2]
+           << ") last=(" << result[0] << ',' << result[1] << ',' << result[2] << ')';
+        throw runtime_error(os.str());
     }
 
+    return result;
+}
+
+// ----------------------------------------------------------------------------
+// Point deepest behind all face planes (Chebyshev centre): max t subject to
+// n_f.(x - c_f) + t <= 0, solved exactly by enumerating the LP's vertices.
+array<double, 3>
+chebyshev_star_point(const vector<double>& face_normals,
+                     const vector<double>& face_centroids)
+// ----------------------------------------------------------------------------
+{
+    const int N = (int)face_normals.size() / 3;
+    array<double, 3> lo {face_centroids[0], face_centroids[1], face_centroids[2]};
+    array<double, 3> hi = lo;
+    for (int f = 1; f != N; ++f)
+        for (int d = 0; d != 3; ++d) {
+            lo[d] = min(lo[d], face_centroids[3 * f + d]);
+            hi[d] = max(hi[d], face_centroids[3 * f + d]);
+        }
+    const array<double, 3> mid {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+    const double scale = max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-300});
+
+    // rows a.(x - mid, t) <= b in units of scale; faces first, then a bounding box
+    vector<array<double, 5>> rows;
+    for (int f = 0; f != N; ++f) {
+        const double* n = &face_normals[3 * f];
+        double b = 0;
+        for (int d = 0; d != 3; ++d)
+            b += n[d] * (face_centroids[3 * f + d] - mid[d]) / scale;
+        rows.push_back({n[0], n[1], n[2], 1.0, b});
+    }
+    for (int d = 0; d != 3; ++d) {
+        array<double, 5> r {0, 0, 0, 0, 1.0};
+        r[d] = 1;
+        rows.push_back(r);
+        r[d] = -1;
+        rows.push_back(r);
+    }
+
+    const int M = (int)rows.size();
+    double best_t = -numeric_limits<double>::infinity();
+    array<double, 4> best {0, 0, 0, 0};
+    for (int i = 0; i < M; ++i)
+        for (int j = i + 1; j < M; ++j)
+            for (int k = j + 1; k < M; ++k)
+                for (int l = k + 1; l < M; ++l) {
+                    // solve the 4x4 system of the active rows by partial pivoting
+                    double A[4][5];
+                    const int act[4] = {i, j, k, l};
+                    for (int r = 0; r != 4; ++r)
+                        for (int c = 0; c != 5; ++c)
+                            A[r][c] = rows[act[r]][c];
+                    bool singular = false;
+                    for (int c = 0; c != 4 && !singular; ++c) {
+                        int p = c;
+                        for (int r = c + 1; r != 4; ++r)
+                            if (abs(A[r][c]) > abs(A[p][c]))
+                                p = r;
+                        if (abs(A[p][c]) < 1e-12) {
+                            singular = true;
+                            break;
+                        }
+                        swap(A[c], A[p]);
+                        for (int r = 0; r != 4; ++r)
+                            if (r != c) {
+                                const double fac = A[r][c] / A[c][c];
+                                for (int cc = c; cc != 5; ++cc)
+                                    A[r][cc] -= fac * A[c][cc];
+                            }
+                    }
+                    if (singular)
+                        continue;
+                    array<double, 4> x;
+                    for (int r = 0; r != 4; ++r)
+                        x[r] = A[r][4] / A[r][r];
+                    if (x[3] <= best_t)
+                        continue;
+                    bool feasible = true;
+                    for (const auto& row : rows)
+                        if (row[0] * x[0] + row[1] * x[1] + row[2] * x[2] + row[3] * x[3] > row[4] + 1e-10) {
+                            feasible = false;
+                            break;
+                        }
+                    if (feasible) {
+                        best_t = x[3];
+                        best = x;
+                    }
+                }
+
+    const array<double, 3> result {mid[0] + scale * best[0], mid[1] + scale * best[1], mid[2] + scale * best[2]};
+    if (!(best_t > 1e-9) || !is_star_point(result, face_normals, face_centroids)) {
+        std::ostringstream os;
+        os << "Cell is not star-shaped: faces=" << N << " depth=" << best_t * scale;
+        throw runtime_error(os.str());
+    }
     return result;
 }
 
 // ----------------------------------------------------------------------------
 void
-compute_face_geometry(const std::vector<double>& points, double* normal, double* centroid)
+compute_face_geometry(const vector<double>& points, double* normal, double* centroid,
+                      const char* const corner_mask = nullptr)
 // ----------------------------------------------------------------------------
 {
     // compute tessellation and face centroid
     const auto face_tessellation
-        = tessellate_face<3>(&points[0], (int)points.size() / 3, false, centroid);
+        = tessellate_face<3>(&points[0], (int)points.size() / 3, false, centroid, corner_mask);
 
     // compute (normalized) face normal
-    std::fill(normal, normal + 3, 0.0);
+    fill(normal, normal + 3, 0);
 
     for (auto tri : face_tessellation) {
         const auto tn = trinormal(&tri[0], &tri[3], &tri[6]);
-
-        for (int d = 0; d != 3; ++d) {
+        for (int d = 0; d != 3; ++d)
             normal[d] += tn[d];
-        }
     }
 
     // normalize
     const double n = norm<3>(&normal[0]);
-    for (int d = 0; d != 3; ++d) {
+    for (int d = 0; d != 3; ++d)
         normal[d] /= n;
-    }
 }
 
 // ----------------------------------------------------------------------------
-std::vector<int>
+vector<int>
 extract_local_faces(const int* const faces, const int* const num_face_edges, const int num_faces)
 // ----------------------------------------------------------------------------
 {
     // Picks the locally relevant face corner indices
-    std::vector<int> result(faces,
-                            faces + std::accumulate(num_face_edges, num_face_edges + num_faces, 0));
+    vector<int> result(faces, faces + accumulate(num_face_edges, num_face_edges + num_faces, 0));
     return result;
 }
 
 // ----------------------------------------------------------------------------
 bool
-inward_pointing_normals(const std::vector<double>& normals, const std::vector<double>& face_centroids)
+inward_pointing_normals(const vector<double>& normals, const vector<double>& face_centroids)
 // ----------------------------------------------------------------------------
 {
-    // This version of inward_pointing_normals is implemented to be a bit more
-    // robust than the previous one, by taking into account the possibility of
-    // non-planar faces.  It is still possible it may fail in some pathological
-    // cases.
+    // Allows for non-planar faces; may still fail in pathological cases.
 
     // compute the "centroid" of the polyhedron
     const int N = (int)normals.size() / 3;
-    const std::array<double, 3> mean_point = point_average<3>(&face_centroids[0], N);
+    const array<double, 3> mean_point = point_average<3>(&face_centroids[0], N);
 
     // compute the distance vectors from the polyhedron centroid to the face centroids
-    std::vector<std::array<double, 3>> dists(N);
-    for (int i = 0; i != N; ++i) {
-        for (int d = 0; d != 3; ++d) {
+    vector<array<double, 3>> dists(N);
+    for (int i = 0; i != N; ++i)
+        for (int d = 0; d != 3; ++d)
             dists[i][d] = face_centroids[3 * i + d] - mean_point[d];
-        }
-    }
 
     // add up the scalar products between distance vectors and face normals
     double sum = 0;
-    for (int i = 0; i != N; ++i) {
-        for (int d = 0; d != 3; ++d) {
+    for (int i = 0; i != N; ++i)
+        for (int d = 0; d != 3; ++d)
             sum += dists[i][d] * normals[3 * i + d];
-        }
-    }
 
     return sum < 0;
 }
@@ -1505,42 +1733,69 @@ compute_cell_geometry(const double* points,
                       const int* const faces,
                       const int* const num_face_edges,
                       const int num_faces,
-                      std::vector<double>& outward_normals,
-                      std::vector<double>& face_centroids,
-                      std::array<double, 3>& cell_centroid,
-                      std::array<double, 3>& star_point,
-                      double& volume)
+                      vector<double>& outward_normals,
+                      vector<double>& face_centroids,
+                      array<double, 3>& cell_centroid,
+                      array<double, 3>& star_point,
+                      double& volume,
+                      const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
     // ensure faces are consistently oriented so that normals all point outwards
     // or inwards
-    std::vector<int> faces2 = extract_local_faces(faces, num_face_edges, num_faces);
+    vector<int> faces2 = extract_local_faces(faces, num_face_edges, num_faces);
 
     outward_normals.resize(num_faces * 3);
     face_centroids.resize(num_faces * 3);
-    for (int f = 0, faces_offset = 0; f != num_faces; faces_offset += num_face_edges[f++]) {
+    for (int f = 0, faces_offset = 0; f != num_faces; faces_offset += num_face_edges[f++])
         compute_face_geometry(pick_points<3>(points, &faces2[faces_offset], num_face_edges[f]),
                               &outward_normals[f * 3],
-                              &face_centroids[f * 3]);
-    }
-
+                              &face_centroids[f * 3],
+                              corner_mask ? corner_mask + faces_offset : nullptr);
     assert(face_centroids.size() == static_cast<std::size_t>(num_faces * 3));
+
 
     // ensure normals are pointing out of, rather than into, polyhedron
     if (inward_pointing_normals(outward_normals, face_centroids)) {
+        Opm::OpmLog::error("Inward pointing normals try to fix them");
         assert(false);
     }
 
-    // (deprecated, since we assume a consistent face corner ordering in 'faces')
-    //
-    // if (inward_pointing_normals(outward_normals, face_centroids))
-    //   for_each(outward_normals.begin(), outward_normals.end(), [](double& d) {d *=
-    //   -1;});
-    // assert(face_centroids.size() == static_cast<std::size_t>(num_faces*3));
-
     // identify a star point (usually, mean_point qualifies, but not necessarily)
-    star_point
-        = identify_star_point(point_average<3>(points, num_points), outward_normals, face_centroids);
+    bool signed_tets = false;
+    try {
+        star_point = identify_star_point(point_average<3>(points, num_points),
+                                         outward_normals, face_centroids);
+    } catch (const runtime_error&) {
+        // A cell merged from several others has many faces of very different
+        // size, and the average of its corners is pulled towards the finely
+        // divided ones, sometimes out of the cell. The face centroids are
+        // spread evenly over its surface.
+        const int nf = (int)face_centroids.size()/3;
+        array<double, 3> mid {0, 0, 0};
+        for (int f = 0; f != nf; ++f)
+            for (int d = 0; d != 3; ++d)
+                mid[d] += face_centroids[3*f + d]/nf;
+        try {
+            star_point = identify_star_point(mid, outward_normals, face_centroids);
+        } catch (const runtime_error&) {
+            try {
+                // the projection iteration can cycle when the kernel is a thin sliver
+                star_point = chebyshev_star_point(outward_normals, face_centroids);
+            } catch (const runtime_error&) {
+                // Warped faces can leave no point behind every face plane. Any apex
+                // gives the exact volume and centroid with signed tetrahedra.
+                star_point = mid;
+                signed_tets = true;
+                static bool warned = false;
+                if (!warned) {
+                    warned = true;
+                    Opm::OpmLog::warning("VEM: cell without a star point (warped faces); "
+                                         "using signed tetrahedra from the face-centroid mean");
+                }
+            }
+        }
+    }
 
     // compute cell centroid and volume
     volume = 0;
@@ -1549,34 +1804,78 @@ compute_cell_geometry(const double* points,
     // loop over faces, split each face into triangles, and accumulate the volumes
     // defined by these triangles and the inside point
     for (int f = 0, fpos = 0; f != num_faces; fpos += num_face_edges[f++]) {
-        for (auto tri : tessellate_face<3>(pick_points<3>(points, &faces[fpos], num_face_edges[f]))) {
+        for (auto tri : tessellate_face<3>(pick_points<3>(points, &faces[fpos], num_face_edges[f]), true, nullptr,
+                                           corner_mask ? corner_mask + fpos : nullptr)) {
             tri.insert(tri.end(), &star_point[0], &star_point[0] + 3);
-            const double tvol = vem::tetrahedron_volume(&tri[0], &tri[3], &tri[6], &tri[9]);
-            const auto tet_centroid = point_average<3>(&tri[0], 4);
-
-            volume += tvol;
-            for (int d = 0; d != 3; ++d) {
-                cell_centroid[d] += tvol * tet_centroid[d];
+            double tvol = tetrahedron_volume(&tri[0], &tri[3], &tri[6], &tri[9]);
+            if (signed_tets) {
+                // Positive when the apex is behind the face, by the outward normal.
+                const double* n = &outward_normals[3 * f];
+                double side = 0.0;
+                for (int d = 0; d != 3; ++d)
+                    side += n[d] * ((tri[d] + tri[3 + d] + tri[6 + d]) / 3.0 - star_point[d]);
+                if (side < 0)
+                    tvol = -tvol;
             }
+            const auto tet_centroid = point_average<3>(&tri[0], 4);
+            volume += tvol;
+            for (int d = 0; d != 3; ++d)
+                cell_centroid[d] += tvol * tet_centroid[d];
         }
     }
 
-    for (int d = 0; d != 3; ++d) {
+    for (int d = 0; d != 3; ++d)
         cell_centroid[d] /= volume;
-    }
+
+    // the strain projection divides by the volume its own face triangulation encloses
+    if (face_quadrature_ == FaceQuadrature::TRIANGULATED)
+        volume = fan_volume(points, num_points, faces, num_face_edges, num_faces, outward_normals, corner_mask);
 
     // if cell_centroid is also a star_point, use that as star_point instead
-    if (is_star_point(cell_centroid, outward_normals, face_centroids)) {
+    if (is_star_point(cell_centroid, outward_normals, face_centroids))
         star_point = cell_centroid;
-    }
 }
 
-} // end anonymous namespace
+
+
+
+}; // end anonymous namespace
 
 // ============================================================================
 namespace vem
 {
 // ============================================================================
+
+// ----------------------------------------------------------------------------
+void
+prepare_cell_3D(const double* points,
+                const int* faces,
+                const int* num_face_edges,
+                const int num_faces,
+                const char* corner_mask,
+                LocalCell& cell)
+// ----------------------------------------------------------------------------
+{
+    cell.reindex = global_to_local_indexing(faces, num_face_edges, num_faces, cell.indexing);
+    const int num_corners = cell.num_corners();
+    const int num_face_entries = accumulate(num_face_edges, num_face_edges + num_faces, 0);
+    cell.corners = pick_points<3>(points, &cell.indexing[0], num_corners);
+    cell.faces.resize(num_face_entries);
+    transform(faces, faces + num_face_entries, cell.faces.begin(), [&cell](const int I) {
+        return cell.reindex.find(I)->second;
+    });
+    compute_cell_geometry(&cell.corners[0],
+                          num_corners,
+                          &cell.faces[0],
+                          num_face_edges,
+                          num_faces,
+                          cell.outward_normals,
+                          cell.face_centroids,
+                          cell.centroid,
+                          cell.star_point,
+                          cell.volume,
+                          corner_mask);
+}
 
 // ----------------------------------------------------------------------------
 void
@@ -1586,97 +1885,463 @@ potential_gradient_force_3D(const double* const points,
                             const int* const num_face_corners, // corners per cellface
                             const int* const face_corners,
                             const double* const field,
-                            std::vector<double>& fgrad,
-                            std::vector<std::tuple<int, int, double>>& div,
-                            bool get_matrix)
+                            vector<double>& fgrad,
+                            vector<tuple<int, int, double>>& div,
+                            bool get_matrix,
+                            const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
     // initializing result vector
-    const int tot_num_faces = std::accumulate(num_cell_faces, num_cell_faces + num_cells, 0);
-    const int tot_num_fcorners = std::accumulate(num_face_corners, num_face_corners + tot_num_faces, 0);
-    const int tot_num_nodes = *std::max_element(face_corners, face_corners + tot_num_fcorners) + 1;
-
-    fgrad.assign(3 * tot_num_nodes, 0.0);
+    const int tot_num_faces = accumulate(num_cell_faces, num_cell_faces + num_cells, 0);
+    const int tot_num_fcorners = accumulate(num_face_corners, num_face_corners + tot_num_faces, 0);
+    const int tot_num_nodes = *max_element(face_corners, face_corners + tot_num_fcorners) + 1;
+    fgrad = vector<double>(3 * tot_num_nodes, 0.0);
 
     // The contribution from a given cell to the gradient of pressure evaluated at
-    // one of its corners can be obtained from vem by considering the first three
-    // componnets of `volume * P * Wc`, where `P = [p p p 0 0 0]`.  Therefore, only the
-    // three first columns of Wc matter, which is `diag([2*q1, 2*q2, 2*q3])`.  Moreover,
-    // `q_i = 1/(2*volume) z_i`, where z_i is the face integral of the phi_i basis
-    // function of the node in question.  As such, we can compute the contribution of this
-    // cell to the gradient of pressure in the given node directly as `p * z_i`, and
-    // bypass the volume computation entirely.
+    // one of its corners can be obtained from vem by considering the first three componnets
+    // of `volume * P * Wc`, where `P = [p p p 0 0 0]`.  Therefore, only the three first columns
+    // of Wc matter, which is `diag([2*q1, 2*q2, 2*q3])`.  Moreover, `q_i = 1/(2*volume) z_i`,
+    // where z_i is the face integral of the phi_i basis function of the node in question.  As such,
+    // we can compute the contribution of this cell to the gradient of pressure in the given node
+    // directly as `p * z_i`, and bypass the volume computation entirely.
 
-    // Below, we compute the contribution from all corners of all faces to the global
-    // 'fgrad' vector.
+    // Below, we compute the contribution from all corners of all faces to the global 'fgrad' vector.
 
-    std::vector<int> indexing;
     int cur_fcor_start = 0;
     int cur_cface_start = 0;
-    for (int cell = 0; cell != num_cells; ++cell) {
-        const auto reindex = global_to_local_indexing(&face_corners[cur_fcor_start],
-                                                      &num_face_corners[cur_cface_start],
-                                                      num_cell_faces[cell],
-                                                      indexing);
-        const int num_corners = int(indexing.size());
-        const auto corners_loc = pick_points<3>(points, &indexing[0], num_corners);
-
+    for (int cell_ix = 0; cell_ix != num_cells; ++cell_ix) {
+        LocalCell cell;
+        prepare_cell_3D(points,
+                        &face_corners[cur_fcor_start],
+                        &num_face_corners[cur_cface_start],
+                        num_cell_faces[cell_ix],
+                        corner_mask ? corner_mask + cur_fcor_start : nullptr,
+                        cell);
+        const auto& indexing = cell.indexing;
+        const int num_corners = cell.num_corners();
         const int tot_num_cellface_corners
-            = std::accumulate(&num_face_corners[cur_cface_start],
-                              &num_face_corners[cur_cface_start] + num_cell_faces[cell],
-                              0);
+            = accumulate(&num_face_corners[cur_cface_start],
+                         &num_face_corners[cur_cface_start] + num_cell_faces[cell_ix],
+                         0);
 
-        std::vector<int> faces_loc(tot_num_cellface_corners);
-        std::transform(&face_corners[cur_fcor_start],
-                       &face_corners[cur_fcor_start] + tot_num_cellface_corners,
-                       faces_loc.begin(),
-                       [&reindex](const int I) { return reindex.find(I)->second; });
-
-        double volume; // to be computed below
-        std::vector<double> outward_normals, face_centroids; // to be computed below
-        std::array<double, 3> star_point, cell_centroid; // to be computed below
-        compute_cell_geometry(&corners_loc[0],
-                              num_corners,
-                              &faces_loc[0],
-                              &num_face_corners[cur_cface_start],
-                              num_cell_faces[cell],
-                              outward_normals,
-                              face_centroids,
-                              cell_centroid,
-                              star_point,
-                              volume);
-
-        // Since computing q involves dividing by volume, we are really computing q *
-        // volume in the below call, by passing the value '1' for volume.  In other words,
-        // we are computing (1/2) z_i.
-        const auto qv = compute_q_3D(&corners_loc[0],
+        // Since computing q involves dividing by volume, we are really computing q * volume
+        // in the below call, by passing the value '1' for volume.  In other words, we are computing
+        // (1/2) z_i.
+        const auto qv = compute_q_3D(&cell.corners[0],
                                      num_corners,
-                                     &faces_loc[0],
+                                     &cell.faces[0],
                                      &num_face_corners[cur_cface_start],
-                                     num_cell_faces[cell],
+                                     num_cell_faces[cell_ix],
                                      1,
-                                     outward_normals);
+                                     cell.outward_normals,
+                                     corner_mask ? corner_mask + cur_fcor_start : nullptr);
 
         // fill in entries in global fgrad vector
         for (int c = 0; c != num_corners; ++c) {
             for (int d = 0; d != 3; ++d) {
-                fgrad[3 * indexing[c] + d] += 2 * field[cell] * qv[3 * c + d];
+                fgrad[3 * indexing[c] + d] += 2 * field[cell_ix] * qv[3 * c + d];
                 if (get_matrix) {
-                    const int I = 3 * indexing[c] + d;
-                    const int J = cell;
-                    const double val = 2 * qv[3 * c + d];
-
-                    div.emplace_back(I, J, val);
+                    int I = 3 * indexing[c] + d;
+                    int J = cell_ix;
+                    double val = 2 * qv[3 * c + d];
+                    div.push_back(tuple<int, int, double> {I, J, val});
                 }
             }
         }
 
         // keep track of our current position in the `face_corners` array
         cur_fcor_start += tot_num_cellface_corners;
-        cur_cface_start += num_cell_faces[cell];
+        cur_cface_start += num_cell_faces[cell_ix];
     }
 }
 
+
+// ============================================================================
+// ================= Q1 FEM element routines and hex detection ================
+// ============================================================================
+
+namespace {
+
+// evaluate the gradients (w.r.t. reference coordinates) of the 8 trilinear shape
+// functions of the Dune reference hexahedron at reference point xi
+void
+hex_shape_gradients(const double* const xi, double grad[8][3])
+{
+    for (int k = 0; k != 8; ++k) {
+        const int c[3] = {k & 1, (k >> 1) & 1, (k >> 2) & 1};
+        for (int d = 0; d != 3; ++d) {
+            double g = (c[d] == 1) ? 1.0 : -1.0;
+            for (int e = 0; e != 3; ++e) {
+                if (e == d)
+                    continue;
+                g *= (c[e] == 1) ? xi[e] : 1.0 - xi[e];
+            }
+            grad[k][d] = g;
+        }
+    }
+}
+
+// compute physical shape function gradients g[8][3] and the Jacobian determinant of
+// the trilinear map at reference point xi; returns detJ (may be <= 0 for invalid cells)
+double
+hex_physical_gradients(const double* const corners, const double* const xi, double g[8][3])
+{
+    double gref[8][3];
+    hex_shape_gradients(xi, gref);
+
+    // J[i][j] = d x_i / d xi_j
+    double J[3][3] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+    for (int k = 0; k != 8; ++k)
+        for (int i = 0; i != 3; ++i)
+            for (int j = 0; j != 3; ++j)
+                J[i][j] += corners[3 * k + i] * gref[k][j];
+
+    const double detJ = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1])
+        - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
+        + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+    if (detJ == 0.0)
+        return 0.0;
+
+    // inverse of J
+    double Jinv[3][3];
+    Jinv[0][0] = (J[1][1] * J[2][2] - J[1][2] * J[2][1]) / detJ;
+    Jinv[0][1] = (J[0][2] * J[2][1] - J[0][1] * J[2][2]) / detJ;
+    Jinv[0][2] = (J[0][1] * J[1][2] - J[0][2] * J[1][1]) / detJ;
+    Jinv[1][0] = (J[1][2] * J[2][0] - J[1][0] * J[2][2]) / detJ;
+    Jinv[1][1] = (J[0][0] * J[2][2] - J[0][2] * J[2][0]) / detJ;
+    Jinv[1][2] = (J[0][2] * J[1][0] - J[0][0] * J[1][2]) / detJ;
+    Jinv[2][0] = (J[1][0] * J[2][1] - J[1][1] * J[2][0]) / detJ;
+    Jinv[2][1] = (J[0][1] * J[2][0] - J[0][0] * J[2][1]) / detJ;
+    Jinv[2][2] = (J[0][0] * J[1][1] - J[0][1] * J[1][0]) / detJ;
+
+    // physical gradient: g = J^{-T} gref
+    for (int k = 0; k != 8; ++k)
+        for (int i = 0; i != 3; ++i)
+            g[k][i] = Jinv[0][i] * gref[k][0] + Jinv[1][i] * gref[k][1] + Jinv[2][i] * gref[k][2];
+
+    return detJ;
+}
+
+} // anonymous namespace
+
+// ----------------------------------------------------------------------------
+void
+stiffness_matrix_fem_hex_3D(const double* const corners,
+                            const double young,
+                            const double poisson,
+                            const bool bbar,
+                            double* target)
+// ----------------------------------------------------------------------------
+{
+    const double lambda = young * poisson / ((1 + poisson) * (1 - 2 * poisson));
+    const double mu = young / (2 * (1 + poisson));
+
+    // 2x2x2 Gauss rule on the unit cube
+    const double gp[2] = {0.5 - 0.5 / sqrt(3.0), 0.5 + 0.5 / sqrt(3.0)};
+    const double w = 1.0 / 8.0;
+
+    // first pass: physical gradients and integration weights at each Gauss point,
+    // and (for B-bar) the volume-averaged dilatational row
+    double g[8][8][3]; // [gauss point][node][direction]
+    double dV[8];
+    double bbar_row[24] = {0};
+    double volume = 0.0;
+    int q = 0;
+    for (int kz = 0; kz != 2; ++kz)
+        for (int ky = 0; ky != 2; ++ky)
+            for (int kx = 0; kx != 2; ++kx, ++q) {
+                const double xi[3] = {gp[kx], gp[ky], gp[kz]};
+                const double detJ = hex_physical_gradients(corners, xi, g[q]);
+                dV[q] = fabs(detJ) * w;
+                volume += dV[q];
+                if (bbar)
+                    for (int k = 0; k != 8; ++k)
+                        for (int d = 0; d != 3; ++d)
+                            bbar_row[3 * k + d] += g[q][k][d] * dV[q];
+            }
+    if (bbar)
+        for (int i = 0; i != 24; ++i)
+            bbar_row[i] /= volume;
+
+    // second pass: K = sum_q dV_q * B^T C B, with the dilatational part of B replaced
+    // by its volume average if B-bar is requested (mean dilatation, Hughes 1980)
+    fill(target, target + 24 * 24, 0.0);
+    for (q = 0; q != 8; ++q) {
+        // build B (6 x 24), Voigt order (xx, yy, zz, xy, yz, zx), engineering shear
+        double B[6][24] = {{0}};
+        for (int k = 0; k != 8; ++k) {
+            const double gx = g[q][k][0], gy = g[q][k][1], gz = g[q][k][2];
+            B[0][3 * k + 0] = gx;
+            B[1][3 * k + 1] = gy;
+            B[2][3 * k + 2] = gz;
+            B[3][3 * k + 0] = gy;
+            B[3][3 * k + 1] = gx;
+            B[4][3 * k + 1] = gz;
+            B[4][3 * k + 2] = gy;
+            B[5][3 * k + 0] = gz;
+            B[5][3 * k + 2] = gx;
+        }
+        if (bbar) {
+            // replace the dilatational part (1/3 of the column gradient in each normal
+            // strain row) by its volume average
+            for (int k = 0; k != 8; ++k)
+                for (int d = 0; d != 3; ++d) {
+                    const int col = 3 * k + d;
+                    const double corr = (bbar_row[col] - g[q][k][d]) / 3.0;
+                    for (int r = 0; r != 3; ++r)
+                        B[r][col] += corr;
+                }
+        }
+        // CB = C * B
+        double CB[6][24];
+        for (int j = 0; j != 24; ++j) {
+            const double tr = B[0][j] + B[1][j] + B[2][j];
+            CB[0][j] = lambda * tr + 2 * mu * B[0][j];
+            CB[1][j] = lambda * tr + 2 * mu * B[1][j];
+            CB[2][j] = lambda * tr + 2 * mu * B[2][j];
+            CB[3][j] = mu * B[3][j];
+            CB[4][j] = mu * B[4][j];
+            CB[5][j] = mu * B[5][j];
+        }
+        for (int i = 0; i != 24; ++i)
+            for (int j = 0; j != 24; ++j) {
+                double s = 0.0;
+                for (int r = 0; r != 6; ++r)
+                    s += B[r][i] * CB[r][j];
+                target[i * 24 + j] += s * dV[q];
+            }
+    }
+}
+
+// ----------------------------------------------------------------------------
+void
+stiffness_matrix_fem_quad_2D(const double* const corners,
+                             const double young,
+                             const double poisson,
+                             const bool bbar,
+                             double* target)
+// ----------------------------------------------------------------------------
+{
+    // plane strain
+    const double lambda = young * poisson / ((1 + poisson) * (1 - 2 * poisson));
+    const double mu = young / (2 * (1 + poisson));
+
+    const double gp[2] = {0.5 - 0.5 / sqrt(3.0), 0.5 + 0.5 / sqrt(3.0)};
+    const double w = 1.0 / 4.0;
+
+    double g[4][4][2]; // [gauss point][node][direction]
+    double dA[4];
+    double bbar_row[8] = {0};
+    double area = 0.0;
+    int q = 0;
+    for (int ky = 0; ky != 2; ++ky)
+        for (int kx = 0; kx != 2; ++kx, ++q) {
+            const double xi[2] = {gp[kx], gp[ky]};
+            // bilinear shape gradients on the Dune reference square
+            double gref[4][2];
+            for (int k = 0; k != 4; ++k) {
+                const int c[2] = {k & 1, (k >> 1) & 1};
+                gref[k][0] = (c[0] == 1 ? 1.0 : -1.0) * (c[1] == 1 ? xi[1] : 1.0 - xi[1]);
+                gref[k][1] = (c[1] == 1 ? 1.0 : -1.0) * (c[0] == 1 ? xi[0] : 1.0 - xi[0]);
+            }
+            double J[2][2] = {{0, 0}, {0, 0}};
+            for (int k = 0; k != 4; ++k)
+                for (int i = 0; i != 2; ++i)
+                    for (int j = 0; j != 2; ++j)
+                        J[i][j] += corners[2 * k + i] * gref[k][j];
+            const double detJ = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+            const double Jinv[2][2]
+                = {{J[1][1] / detJ, -J[0][1] / detJ}, {-J[1][0] / detJ, J[0][0] / detJ}};
+            for (int k = 0; k != 4; ++k)
+                for (int i = 0; i != 2; ++i)
+                    g[q][k][i] = Jinv[0][i] * gref[k][0] + Jinv[1][i] * gref[k][1];
+            dA[q] = fabs(detJ) * w;
+            area += dA[q];
+            if (bbar)
+                for (int k = 0; k != 4; ++k)
+                    for (int d = 0; d != 2; ++d)
+                        bbar_row[2 * k + d] += g[q][k][d] * dA[q];
+        }
+    if (bbar)
+        for (int i = 0; i != 8; ++i)
+            bbar_row[i] /= area;
+
+    fill(target, target + 64, 0.0);
+    for (q = 0; q != 4; ++q) {
+        // B (3 x 8), Voigt order (xx, yy, xy), engineering shear
+        double B[3][8] = {{0}};
+        for (int k = 0; k != 4; ++k) {
+            const double gx = g[q][k][0], gy = g[q][k][1];
+            B[0][2 * k + 0] = gx;
+            B[1][2 * k + 1] = gy;
+            B[2][2 * k + 0] = gy;
+            B[2][2 * k + 1] = gx;
+        }
+        if (bbar) {
+            // in-plane mean dilatation: replace the dilatational part (1/2 of the
+            // column gradient in each normal strain row) by its area average
+            for (int k = 0; k != 4; ++k)
+                for (int d = 0; d != 2; ++d) {
+                    const int col = 2 * k + d;
+                    const double corr = (bbar_row[col] - g[q][k][d]) / 2.0;
+                    for (int r = 0; r != 2; ++r)
+                        B[r][col] += corr;
+                }
+        }
+        double CB[3][8];
+        for (int j = 0; j != 8; ++j) {
+            const double tr = B[0][j] + B[1][j];
+            CB[0][j] = lambda * tr + 2 * mu * B[0][j];
+            CB[1][j] = lambda * tr + 2 * mu * B[1][j];
+            CB[2][j] = mu * B[2][j];
+        }
+        for (int i = 0; i != 8; ++i)
+            for (int j = 0; j != 8; ++j) {
+                double s = 0.0;
+                for (int r = 0; r != 3; ++r)
+                    s += B[r][i] * CB[r][j];
+                target[i * 8 + j] += s * dA[q];
+            }
+    }
+}
+
+// ----------------------------------------------------------------------------
+bool
+hex_corner_ordering(const double* const corners,
+                    const int num_corners,
+                    const int* const faces,
+                    const int* const num_face_edges,
+                    const int num_faces,
+                    array<int, 8>& order)
+// ----------------------------------------------------------------------------
+{
+    if (num_corners != 8 || num_faces != 6)
+        return false;
+    for (int f = 0; f != 6; ++f)
+        if (num_face_edges[f] != 4)
+            return false;
+
+    // A combinatorial hex needs a closed quad surface: 12 distinct edges, each in exactly 2
+    // faces, every vertex of degree 3. Counts of corners/quads/edges alone do not exclude
+    // degenerate non-manifold face complexes from collapsed corner-point cells.
+    map<pair<int, int>, int> edge_count;
+    for (int f = 0, pos = 0; f != 6; pos += num_face_edges[f++])
+        for (int i = 0; i != 4; ++i) {
+            const int u = faces[pos + i];
+            const int v = faces[pos + (i + 1) % 4];
+            if (u == v)
+                return false; // collapsed face edge
+            edge_count[{min(u, v), max(u, v)}] += 1;
+        }
+    if (int(edge_count.size()) != 12)
+        return false;
+    vector<int> degree(num_corners, 0);
+    set<pair<int, int>> edges;
+    for (const auto& [e, cnt] : edge_count) {
+        if (cnt != 2)
+            return false; // edge not shared by exactly two faces: not a closed surface
+        degree[e.first] += 1;
+        degree[e.second] += 1;
+        edges.insert(e);
+    }
+    for (int v = 0; v != num_corners; ++v)
+        if (degree[v] != 3)
+            return false;
+
+    // use the first face as 'bottom'; find for each of its corners the unique
+    // neighbor outside the bottom face (the corresponding 'top' corner)
+    const int b[4] = {faces[0], faces[1], faces[2], faces[3]};
+    const set<int> bottom(b, b + 4);
+    int top[4];
+    for (int i = 0; i != 4; ++i) {
+        int found = -1;
+        for (const auto& e : edges) {
+            const int other = (e.first == b[i]) ? e.second : (e.second == b[i]) ? e.first : -1;
+            if (other >= 0 && bottom.count(other) == 0) {
+                if (found >= 0)
+                    return false; // more than one neighbor above: not a hex
+                found = other;
+            }
+        }
+        if (found < 0)
+            return false;
+        top[i] = found;
+    }
+    // the four top corners must be distinct and complete the set of 8
+    if (set<int>(top, top + 4).size() != 4)
+        return false;
+
+    // Dune reference hex: bottom quad visited cyclically as vertices 0,1,3,2
+    order[0] = b[0];
+    order[1] = b[1];
+    order[3] = b[2];
+    order[2] = b[3];
+    order[4] = top[0];
+    order[5] = top[1];
+    order[7] = top[2];
+    order[6] = top[3];
+
+    // check the Jacobian sign at the element center; if negative the bottom face was
+    // oriented the other way -- mirror the ordering in the x reference direction
+    array<double, 24> hc;
+    for (int k = 0; k != 8; ++k)
+        for (int d = 0; d != 3; ++d)
+            hc[3 * k + d] = corners[3 * order[k] + d];
+    double g[8][3];
+    const double center[3] = {0.5, 0.5, 0.5};
+    double detJ = hex_physical_gradients(&hc[0], center, g);
+    if (detJ < 0) {
+        swap(order[0], order[1]);
+        swap(order[2], order[3]);
+        swap(order[4], order[5]);
+        swap(order[6], order[7]);
+        for (int k = 0; k != 8; ++k)
+            for (int d = 0; d != 3; ++d)
+                hc[3 * k + d] = corners[3 * order[k] + d];
+    }
+
+    // finally, require a positive Jacobian at all quadrature points *and* at the
+    // corners -- badly warped or degenerate cells should be treated with VEM
+    // instead.  (Positivity at finitely many points does not strictly guarantee
+    // global injectivity of the trilinear map, but Gauss points + corners is the
+    // standard practical criterion and covers what the quadrature actually sees.)
+    const double gpt[2] = {0.5 - 0.5 / sqrt(3.0), 0.5 + 0.5 / sqrt(3.0)};
+    for (int kz = 0; kz != 2; ++kz)
+        for (int ky = 0; ky != 2; ++ky)
+            for (int kx = 0; kx != 2; ++kx) {
+                const double xi[3] = {gpt[kx], gpt[ky], gpt[kz]};
+                if (hex_physical_gradients(&hc[0], xi, g) <= 0)
+                    return false;
+                const double xc[3] = {double(kx), double(ky), double(kz)};
+                if (hex_physical_gradients(&hc[0], xc, g) <= 0)
+                    return false;
+            }
+    return true;
+}
+
+// ----------------------------------------------------------------------------
+void
+diagonal_scale_system(vector<tuple<int, int, double>>& A_entries,
+                      vector<double>& b,
+                      vector<double>& scale)
+// ----------------------------------------------------------------------------
+{
+    const int n = int(b.size());
+    vector<double> diag(n, 0.0);
+    for (const auto& e : A_entries)
+        if (get<0>(e) == get<1>(e))
+            diag[get<0>(e)] += get<2>(e);
+
+    scale.assign(n, 1.0);
+    for (int i = 0; i != n; ++i)
+        if (diag[i] > 0)
+            scale[i] = 1.0 / sqrt(diag[i]);
+
+    for (auto& e : A_entries)
+        get<2>(e) *= scale[get<0>(e)] * scale[get<1>(e)];
+    for (int i = 0; i != n; ++i)
+        b[i] *= scale[i];
+}
 
 // ----------------------------------------------------------------------------
 int
@@ -1693,24 +2358,26 @@ assemble_mech_system_2D(const double* const points,
                         const int num_neumann_faces, // neumann
                         const int* const neumann_faces,
                         const double* const neumann_forces, // 2 * number of neumann faces
-                        std::vector<std::tuple<int, int, double>>& A_entries,
-                        std::vector<double>& b,
+                        vector<tuple<int, int, double>>& A_entries,
+                        vector<double>& b,
                         const StabilityChoice stability_choice,
-                        const bool reduce_boundary)
+                        bool reduce_boundary)
 // ----------------------------------------------------------------------------
 {
     // preliminary computations
-    const int tot_num_cell_faces = std::accumulate(num_cell_faces, num_cell_faces + num_cells, 0);
-    const int num_points = *std::max_element(cell_corners, cell_corners + tot_num_cell_faces) + 1;
+    const int tot_num_cell_faces = accumulate(num_cell_faces, num_cell_faces + num_cells, 0);
+    const int num_points = *max_element(cell_corners, cell_corners + tot_num_cell_faces) + 1;
+
 
     // assemble full system matrix
     A_entries.clear();
     b.resize(num_points * 2);
-    std::fill(b.begin(), b.end(), 0);
+    fill(b.begin(), b.end(), 0);
 
     // loop over cells and assemble system matrix
-    std::vector<double> loc;
+    vector<double> loc;
     for (int c = 0, corner_ixs = 0; c != num_cells; corner_ixs += num_cell_faces[c++]) {
+
         // computing local stiffness matrix, and writing its entries into the global
         // system matrix
         const int ncf = num_cell_faces[c];
@@ -1722,18 +2389,15 @@ assemble_mech_system_2D(const double* const points,
                 const int I = 2 * cell_corners[corner_ixs + (i / 2)] + i % 2;
                 const int J = 2 * cell_corners[corner_ixs + (j / 2)] + j % 2;
                 const double val = loc[i * (2 * ncf) + j];
-
-                A_entries.emplace_back(I, J, val);
+                A_entries.push_back(tuple<int, int, double> {I, J, val});
             }
         }
 
         // add contribution to right hand side from body forces
-        std::fill(loc.begin(), loc.begin() + 2 * ncf, 0.0);
+        fill(loc.begin(), loc.begin() + 2 * ncf, 0);
         compute_bodyforce_2D(points, &cell_corners[corner_ixs], ncf, &body_force[2 * c], &loc[0]);
-
-        for (int i = 0; i != ncf * 2; ++i) {
+        for (int i = 0; i != ncf * 2; ++i)
             b[2 * cell_corners[corner_ixs + (i / 2)] + i % 2] += loc[i];
-        }
     }
 
     // add contribution to right hand side from applied forces
@@ -1743,7 +2407,6 @@ assemble_mech_system_2D(const double* const points,
                                                      neumann_faces[2 * f + 1],
                                                      neumann_forces[2 * f],
                                                      neumann_forces[2 * f + 1]);
-
         b[2 * neumann_faces[2 * f]] += fvals[0];
         b[2 * neumann_faces[2 * f] + 1] += fvals[1];
         b[2 * neumann_faces[2 * f + 1]] += fvals[2];
@@ -1752,15 +2415,12 @@ assemble_mech_system_2D(const double* const points,
 
     // reduce system by eliminating Dirichlet degrees of freedom, and returning
     if (reduce_boundary) {
-        std::cout << "Reducing system" << std::endl;
         reduce_system(A_entries, b, num_fixed_dofs, fixed_dof_ixs, fixed_dof_values);
     } else {
-        std::cout << "Set boundary conditions without reducing system" << std::endl;
         set_boundary_conditions(A_entries, b, num_fixed_dofs, fixed_dof_ixs, fixed_dof_values);
     }
-
     return b.size();
-}
+};
 
 // ----------------------------------------------------------------------------
 int
@@ -1781,14 +2441,15 @@ assemble_mech_system_3D(const double* const points,
                         std::vector<std::tuple<int, int, double>>& A_entries,
                         std::vector<double>& b,
                         const StabilityChoice stability_choice,
-                        const bool reduce_boundary)
+                        bool reduce_boundary,
+                        const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
     // preliminary computations
-    const int tot_num_cell_faces = std::accumulate(num_cell_faces, num_cell_faces + num_cells, 0);
+    const int tot_num_cell_faces = accumulate(num_cell_faces, num_cell_faces + num_cells, 0);
     const int tot_num_face_corners
-        = std::accumulate(num_face_corners, num_face_corners + tot_num_cell_faces, 0);
-    const int num_points = *std::max_element(face_corners, face_corners + tot_num_face_corners) + 1;
+        = accumulate(num_face_corners, num_face_corners + tot_num_cell_faces, 0);
+    const int num_points = *max_element(face_corners, face_corners + tot_num_face_corners) + 1;
 
     // assemble full system matrix
     A_entries.clear();
@@ -1796,13 +2457,12 @@ assemble_mech_system_3D(const double* const points,
     fill(b.begin(), b.end(), 0);
 
     // loop over cells and assemble system matrix
-    std::vector<int> loc_indexing;
-    std::vector<double> loc; // use as local 'scratch' vector
-    std::array<double, 3> centroid; // will contain the centroid for the currently treated cell
+    vector<int> loc_indexing;
+    vector<double> loc; // use as local 'scratch' vector
+    array<double, 3> centroid; // will contain the centroid for the currently treated cell
     int cf_ix = 0; // index to first cell face for the current cell
     int fcorners_start = 0; // index to first cell corner for current cell
 
-    std::cout << "Starting assembly" << std::endl;
     for (int c = 0; c != num_cells; ++c) {
         // computing local stiffness matrix, writing its entries into the global matrix
         assemble_stiffness_matrix_3D(points,
@@ -1814,22 +2474,20 @@ assemble_mech_system_3D(const double* const points,
                                      stability_choice,
                                      centroid,
                                      loc_indexing,
-                                     loc);
-
+                                     loc,
+                                     nullptr,
+                                     corner_mask ? corner_mask + fcorners_start : nullptr);
         const int ncv = int(loc_indexing.size()); // number of cell vertices
-
         for (int i = 0; i != 3 * ncv; ++i) {
             for (int j = 0; j != 3 * ncv; ++j) {
                 // using integer division to go from 'i' and 'j' to corresponding
-                // local point indices, which are subsequently converted to global
-                // indexing
+                // local point indices, which are subsequently converted to global indexing
                 const int I = 3 * loc_indexing[i / 3] + i % 3;
                 const int J = 3 * loc_indexing[j / 3] + j % 3;
                 const double val = loc[i * 3 * ncv + j]; // local matrix entry
-                A_entries.emplace_back(I, J, val);
+                A_entries.push_back(tuple<int, int, double> {I, J, val});
             }
         }
-
         // add contribution to right hand side from body forces.  These are
         // written directly into the global right-hand side vector
         compute_bodyforce_3D(points,
@@ -1838,31 +2496,26 @@ assemble_mech_system_3D(const double* const points,
                              num_cell_faces[c],
                              &centroid[0],
                              &body_force[3 * c],
-                             &b[0]);
-
+                             &b[0],
+                             corner_mask ? corner_mask + fcorners_start : nullptr);
         // increment local indexing
-        fcorners_start += std::accumulate(
-            &num_face_corners[cf_ix], &num_face_corners[cf_ix + num_cell_faces[c]], 0);
-
+        fcorners_start
+            += accumulate(&num_face_corners[cf_ix], &num_face_corners[cf_ix + num_cell_faces[c]], 0);
         cf_ix += num_cell_faces[c];
     }
-
-    std::cout << "Applying forces" << std::endl;
 
     // add contribution to right hand side from applied forces.  Values are written
     // directly into the global right-hand-side vector
     compute_applied_forces_3D(
-        points, num_face_corners, face_corners, num_neumann_faces, neumann_faces, neumann_forces, &b[0]);
+        points, num_face_corners, face_corners, num_neumann_faces, neumann_faces, neumann_forces, &b[0],
+        corner_mask);
 
     if (reduce_boundary) {
-        std::cout << "Reducing system" << std::endl;
         reduce_system(A_entries, b, num_fixed_dofs, fixed_dof_ixs, fixed_dof_values);
     } else {
-        std::cout << "Set boundary conditions reducing system" << std::endl;
         set_boundary_conditions(A_entries, b, num_fixed_dofs, fixed_dof_ixs, fixed_dof_values);
     }
 
-    std::cout << "Finished assembly.  Returning." << std::endl;
 
     return b.size();
 }
@@ -1875,36 +2528,19 @@ compute_stress_3D(const double* const points,
                   const int* const face_corners,
                   const double* const young,
                   const double* const poisson,
-                  // const double* const body_force, // 3 * number of cells
-                  // const int num_fixed_dofs, // dirichlet
-                  // const int* const fixed_dof_ixs, // indices must be sorted
-                  // const double* const fixed_dof_values,
-                  // const int num_neumann_faces,
-                  // const int* const neumann_faces,
-                  // const double* const neumann_forces, // 3 * number of neumann faces
                   const std::vector<double>& disp,
                   std::vector<std::array<double, 6>>& stress,
-                  std::vector<std::tuple<int, int, double>>& stressmat,
-                  const bool do_matrix,
-                  const bool do_stress)
+                  vector<tuple<int, int, double>>& stressmat,
+                  bool do_matrix,
+                  bool do_stress,
+                  vem::StabilityChoice stability_choice,
+                  bool stab_on_stress,
+                  const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
-    // preliminary computations
-    // const int tot_num_cell_faces = std::accumulate(num_cell_faces, num_cell_faces +
-    // num_cells, 0); const int tot_num_face_corners = std::accumulate(num_face_corners,
-    // num_face_corners + tot_num_cell_faces, 0); const int num_points =
-    // *max_element(face_corners, face_corners + tot_num_face_corners) + 1;
-
-    // assemble full system matrix
-    // loop over cells and assemble system matrix
-    // std::vector<int> loc_indexing;
-    // std::vector<double> loc; // use as local 'scratch' vector
-    // std::array<double, 3> centroid; // will contain the centroid for the currently treated
-    // cell
     int cf_ix = 0; // index to first cell face for the current cell
     int fcorners_start = 0; // index to first cell corner for current cell
 
-    std::cout << "Starting assembly" << std::endl;
     for (int c = 0; c != num_cells; ++c) {
         // computing local stiffness matrix, writing its entries into the global matrix
         calculate_stress_3D_local(points,
@@ -1918,14 +2554,731 @@ compute_stress_3D(const double* const points,
                                   stress[c],
                                   stressmat,
                                   do_matrix,
-                                  do_stress);
-
-        fcorners_start += std::accumulate(
-            &num_face_corners[cf_ix], &num_face_corners[cf_ix + num_cell_faces[c]], 0);
-
+                                  do_stress,
+                                  corner_mask ? corner_mask + fcorners_start : nullptr);
+        fcorners_start
+            += accumulate(&num_face_corners[cf_ix], &num_face_corners[cf_ix + num_cell_faces[c]], 0);
         cf_ix += num_cell_faces[c];
     }
 }
+
+
+
+// ============================================================================
+// ===== SMOOTH_HOURGLASS: smooth-field (assumed-strain) hourglass control =====
+// ============================================================================
+
+namespace {
+
+// S is computed with lambda capped at this Poisson ratio, so it stays mu-scaled as nu -> 1/2.
+constexpr double smooth_hg_nu_cap = 0.3;
+// Numerical-degeneracy guard only: the energy stays bounded on near-pyramids (ratio 1e-3).
+constexpr double smooth_hg_min_jac_ratio = 1e-8;
+
+double
+capped_lambda(const double young, const double poisson)
+{
+    const double mu = young / (2 * (1 + poisson));
+    const double nu = min(poisson, smooth_hg_nu_cap);
+    return min(young * poisson / ((1 + poisson) * (1 - 2 * poisson)), 2 * mu * nu / (1 - 2 * nu));
+}
+
+// Cholesky in place (lower), n x n row-major; false if not positive definite.
+bool
+small_cholesky(vector<double>& A, const int n)
+{
+    for (int j = 0; j != n; ++j) {
+        double d = A[j * n + j];
+        for (int k = 0; k != j; ++k)
+            d -= A[j * n + k] * A[j * n + k];
+        if (!(d > 0))
+            return false;
+        A[j * n + j] = sqrt(d);
+        for (int i = j + 1; i != n; ++i) {
+            double s = A[i * n + j];
+            for (int k = 0; k != j; ++k)
+                s -= A[i * n + k] * A[j * n + k];
+            A[i * n + j] = s / A[j * n + j];
+        }
+    }
+    return true;
+}
+
+// Energy of the minimum-energy field in Q1 + span{xi_d (1 - xi_d)} (Wilson bubbles, per
+// component) through the 8 nodal values; hc in Dune corner order. Exact in bending and twist on boxes.
+// remove_linear: drop the energy of linear fields, which the consistency term already carries.
+bool
+smooth_hex_energy(const double* const hc, const double lambda, const double mu, const bool remove_linear,
+                  double* Ks)
+{
+    constexpr int nq = 24, nb = 9, nt = nq + nb;
+    const double gp[3] = {0.5 - 0.5 * sqrt(0.6), 0.5, 0.5 + 0.5 * sqrt(0.6)};
+    const double gw[3] = {5.0 / 18, 8.0 / 18, 5.0 / 18};
+    vector<double> A(nt * nt, 0.0);
+    double jmin = 1e300, jmax = 0;
+    for (int a = 0; a != 3; ++a)
+        for (int b = 0; b != 3; ++b)
+            for (int c = 0; c != 3; ++c) {
+                const double xi[3] = {gp[a], gp[b], gp[c]};
+                double gref[8][3];
+                hex_shape_gradients(xi, gref);
+                double J[3][3] = {{0}};
+                for (int k = 0; k != 8; ++k)
+                    for (int i = 0; i != 3; ++i)
+                        for (int j = 0; j != 3; ++j)
+                            J[i][j] += hc[3 * k + i] * gref[k][j];
+                const double det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1])
+                    - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
+                    + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+                jmin = min(jmin, det);
+                jmax = max(jmax, det);
+                if (!(det > 0))
+                    return false;
+                double Ji[3][3]; // J^{-1}
+                Ji[0][0] = (J[1][1] * J[2][2] - J[1][2] * J[2][1]) / det;
+                Ji[0][1] = (J[0][2] * J[2][1] - J[0][1] * J[2][2]) / det;
+                Ji[0][2] = (J[0][1] * J[1][2] - J[0][2] * J[1][1]) / det;
+                Ji[1][0] = (J[1][2] * J[2][0] - J[1][0] * J[2][2]) / det;
+                Ji[1][1] = (J[0][0] * J[2][2] - J[0][2] * J[2][0]) / det;
+                Ji[1][2] = (J[0][2] * J[1][0] - J[0][0] * J[1][2]) / det;
+                Ji[2][0] = (J[1][0] * J[2][1] - J[1][1] * J[2][0]) / det;
+                Ji[2][1] = (J[0][1] * J[2][0] - J[0][0] * J[2][1]) / det;
+                Ji[2][2] = (J[0][0] * J[1][1] - J[0][1] * J[1][0]) / det;
+                // physical gradients of the 8 shape functions and the 3 bubbles 4 xi_d (1 - xi_d)
+                double g[11][3];
+                for (int m = 0; m != 11; ++m) {
+                    double r[3] = {0, 0, 0};
+                    if (m < 8)
+                        for (int e = 0; e != 3; ++e)
+                            r[e] = gref[m][e];
+                    else
+                        r[m - 8] = 4 * (1 - 2 * xi[m - 8]);
+                    for (int i = 0; i != 3; ++i)
+                        g[m][i] = Ji[0][i] * r[0] + Ji[1][i] * r[1] + Ji[2][i] * r[2];
+                }
+                // dof I: function m = I / 3 (bubbles after the nodes), component I % 3
+                double B[6][nt];
+                for (int I = 0; I != nt; ++I) {
+                    const int m = I < nq ? I / 3 : 8 + (I - nq) / 3, d = I % 3;
+                    for (int r = 0; r != 6; ++r)
+                        B[r][I] = 0;
+                    B[d][I] = g[m][d];
+                    // engineering shear rows xy, yz, zx
+                    if (d == 0) { B[3][I] = g[m][1]; B[5][I] = g[m][2]; }
+                    if (d == 1) { B[3][I] = g[m][0]; B[4][I] = g[m][2]; }
+                    if (d == 2) { B[4][I] = g[m][1]; B[5][I] = g[m][0]; }
+                }
+                const double w = gw[a] * gw[b] * gw[c] * det;
+                for (int I = 0; I != nt; ++I) {
+                    const double trI = B[0][I] + B[1][I] + B[2][I];
+                    double CB[6];
+                    for (int r = 0; r != 3; ++r)
+                        CB[r] = lambda * trI + 2 * mu * B[r][I];
+                    for (int r = 3; r != 6; ++r)
+                        CB[r] = mu * B[r][I];
+                    for (int Jx = 0; Jx != nt; ++Jx) {
+                        double s = 0;
+                        for (int r = 0; r != 6; ++r)
+                            s += CB[r] * B[r][Jx];
+                        A[I * nt + Jx] += w * s;
+                    }
+                }
+            }
+    if (jmin < smooth_hg_min_jac_ratio * jmax)
+        return false;
+    // condense the bubbles: Ks = Aqq - Aqb Abb^-1 Abq
+    vector<double> L(nb * nb);
+    for (int i = 0; i != nb; ++i)
+        for (int j = 0; j != nb; ++j)
+            L[i * nb + j] = A[(nq + i) * nt + nq + j];
+    if (!small_cholesky(L, nb))
+        return false;
+    vector<double> X(nb * nq); // Abb^-1 Abq
+    for (int col = 0; col != nq; ++col) {
+        double y[nb];
+        for (int i = 0; i != nb; ++i) {
+            double s = A[(nq + i) * nt + col];
+            for (int k = 0; k != i; ++k)
+                s -= L[i * nb + k] * y[k];
+            y[i] = s / L[i * nb + i];
+        }
+        for (int i = nb - 1; i >= 0; --i) {
+            double s = y[i];
+            for (int k = i + 1; k != nb; ++k)
+                s -= L[k * nb + i] * y[k];
+            y[i] = s / L[i * nb + i];
+        }
+        for (int i = 0; i != nb; ++i)
+            X[i * nq + col] = y[i];
+    }
+    for (int i = 0; i != nq; ++i)
+        for (int j = 0; j != nq; ++j) {
+            double s = A[i * nt + j];
+            for (int k = 0; k != nb; ++k)
+                s -= A[i * nt + nq + k] * X[k * nq + j];
+            Ks[i * nq + j] = s;
+        }
+    if (!remove_linear)
+        return true;
+    // Ks <- Ks - Ks L (L^T Ks L)^-1 L^T Ks, L the 6 linear strain modes at the corners
+    double xc[3] = {0, 0, 0}, h = 0;
+    for (int k = 0; k != 8; ++k)
+        for (int d = 0; d != 3; ++d)
+            xc[d] += hc[3 * k + d] / 8;
+    for (int k = 0; k != 8; ++k)
+        for (int d = 0; d != 3; ++d)
+            h = max(h, fabs(hc[3 * k + d] - xc[d]));
+    const int sym[6][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {1, 2}, {0, 2}};
+    vector<double> Lm(nq * 6, 0.0);
+    for (int k = 0; k != 8; ++k)
+        for (int m = 0; m != 6; ++m) {
+            const int a = sym[m][0], b = sym[m][1];
+            Lm[(3 * k + a) * 6 + m] += (hc[3 * k + b] - xc[b]) / h;
+            if (a != b)
+                Lm[(3 * k + b) * 6 + m] += (hc[3 * k + a] - xc[a]) / h;
+        }
+    vector<double> KL(nq * 6, 0.0), M(36, 0.0);
+    for (int i = 0; i != nq; ++i)
+        for (int j = 0; j != nq; ++j)
+            for (int m = 0; m != 6; ++m)
+                KL[i * 6 + m] += Ks[i * nq + j] * Lm[j * 6 + m];
+    for (int i = 0; i != nq; ++i)
+        for (int m = 0; m != 6; ++m)
+            for (int l = 0; l != 6; ++l)
+                M[m * 6 + l] += Lm[i * 6 + m] * KL[i * 6 + l];
+    if (!small_cholesky(M, 6))
+        return false;
+    for (int i = 0; i != nq; ++i) {
+        double y[6]; // M^-1 (KL)^T column i
+        for (int r = 0; r != 6; ++r) {
+            double s = KL[i * 6 + r];
+            for (int k = 0; k != r; ++k)
+                s -= M[r * 6 + k] * y[k];
+            y[r] = s / M[r * 6 + r];
+        }
+        for (int r = 5; r >= 0; --r) {
+            double s = y[r];
+            for (int k = r + 1; k != 6; ++k)
+                s -= M[k * 6 + r] * y[k];
+            y[r] = s / M[r * 6 + r];
+        }
+        for (int j = 0; j != nq; ++j) {
+            double s = 0;
+            for (int r = 0; r != 6; ++r)
+                s += KL[j * 6 + r] * y[r];
+            Ks[j * nq + i] -= s;
+        }
+    }
+    return true;
+}
+
+// 2D analogue on a quad (Dune corner order): Q4 + 2 bubbles per component, plane strain.
+bool
+smooth_quad_energy(const double* const qc, const double lambda, const double mu, double* Ks)
+{
+    constexpr int nq = 8, nb = 4, nt = nq + nb;
+    const double gp[3] = {0.5 - 0.5 * sqrt(0.6), 0.5, 0.5 + 0.5 * sqrt(0.6)};
+    const double gw[3] = {5.0 / 18, 8.0 / 18, 5.0 / 18};
+    vector<double> A(nt * nt, 0.0);
+    double jmin = 1e300, jmax = 0;
+    for (int a = 0; a != 3; ++a)
+        for (int b = 0; b != 3; ++b) {
+            const double xi[2] = {gp[a], gp[b]};
+            double gref[4][2];
+            for (int k = 0; k != 4; ++k) {
+                const int c[2] = {k & 1, (k >> 1) & 1};
+                gref[k][0] = (c[0] ? 1.0 : -1.0) * (c[1] ? xi[1] : 1.0 - xi[1]);
+                gref[k][1] = (c[1] ? 1.0 : -1.0) * (c[0] ? xi[0] : 1.0 - xi[0]);
+            }
+            double J[2][2] = {{0, 0}, {0, 0}};
+            for (int k = 0; k != 4; ++k)
+                for (int i = 0; i != 2; ++i)
+                    for (int j = 0; j != 2; ++j)
+                        J[i][j] += qc[2 * k + i] * gref[k][j];
+            const double det = J[0][0] * J[1][1] - J[0][1] * J[1][0];
+            jmin = min(jmin, det);
+            jmax = max(jmax, det);
+            if (!(det > 0))
+                return false;
+            const double Ji[2][2] = {{J[1][1] / det, -J[0][1] / det}, {-J[1][0] / det, J[0][0] / det}};
+            double g[6][2];
+            for (int m = 0; m != 6; ++m) {
+                double r[2] = {0, 0};
+                if (m < 4) { r[0] = gref[m][0]; r[1] = gref[m][1]; }
+                else r[m - 4] = 4 * (1 - 2 * xi[m - 4]);
+                for (int i = 0; i != 2; ++i)
+                    g[m][i] = Ji[0][i] * r[0] + Ji[1][i] * r[1];
+            }
+            double B[3][nt];
+            for (int I = 0; I != nt; ++I) {
+                const int m = I < nq ? I / 2 : 4 + (I - nq) / 2, d = I % 2;
+                B[0][I] = d == 0 ? g[m][0] : 0;
+                B[1][I] = d == 1 ? g[m][1] : 0;
+                B[2][I] = g[m][1 - d];
+            }
+            const double w = gw[a] * gw[b] * det;
+            for (int I = 0; I != nt; ++I)
+                for (int Jx = 0; Jx != nt; ++Jx) {
+                    const double tI = B[0][I] + B[1][I], tJ = B[0][Jx] + B[1][Jx];
+                    A[I * nt + Jx] += w * (lambda * tI * tJ + 2 * mu * (B[0][I] * B[0][Jx] + B[1][I] * B[1][Jx])
+                                           + mu * B[2][I] * B[2][Jx]);
+                }
+        }
+    if (jmin < smooth_hg_min_jac_ratio * jmax)
+        return false;
+    vector<double> L(nb * nb);
+    for (int i = 0; i != nb; ++i)
+        for (int j = 0; j != nb; ++j)
+            L[i * nb + j] = A[(nq + i) * nt + nq + j];
+    if (!small_cholesky(L, nb))
+        return false;
+    for (int i = 0; i != nq; ++i)
+        for (int j = 0; j != nq; ++j) {
+            // Abb^-1 Abq column j by forward/back substitution
+            double y[nb];
+            for (int r = 0; r != nb; ++r) {
+                double s = A[(nq + r) * nt + j];
+                for (int k = 0; k != r; ++k)
+                    s -= L[r * nb + k] * y[k];
+                y[r] = s / L[r * nb + r];
+            }
+            for (int r = nb - 1; r >= 0; --r) {
+                double s = y[r];
+                for (int k = r + 1; k != nb; ++k)
+                    s -= L[k * nb + r] * y[k];
+                y[r] = s / L[r * nb + r];
+            }
+            double s = A[i * nt + j];
+            for (int k = 0; k != nb; ++k)
+                s -= A[i * nt + nq + k] * y[k];
+            Ks[i * nq + j] = s;
+        }
+    return true;
+}
+
+double
+hex_shape_value(const int k, const double* const xi)
+{
+    double v = 1;
+    for (int e = 0; e != 3; ++e)
+        v *= ((k >> e) & 1) ? xi[e] : 1 - xi[e];
+    return v;
+}
+
+// Reference coordinates of every node of a hex with extra nodes, by Newton on the trilinear map of
+// its 8 corners (Dune order); false if a node falls outside the hex.
+bool
+extra_node_xi(const double* const corners,
+              const int num_corners,
+              const array<int, 8>& order,
+              vector<array<double, 3>>& xi)
+{
+    array<double, 24> hc;
+    for (int k = 0; k != 8; ++k)
+        for (int d = 0; d != 3; ++d)
+            hc[3 * k + d] = corners[3 * order[k] + d];
+    // reference coordinates of the extra nodes by Newton on the trilinear map
+    double h = 0;
+    for (int k = 1; k != 8; ++k)
+        h = max(h, hypot(hc[3 * k] - hc[0], hc[3 * k + 1] - hc[1], hc[3 * k + 2] - hc[2]));
+    xi.assign(num_corners, {0.5, 0.5, 0.5});
+    for (int k = 0; k != 8; ++k)
+        xi[order[k]] = {double(k & 1), double((k >> 1) & 1), double((k >> 2) & 1)};
+    for (int v = 0; v != num_corners; ++v) {
+        if (find(order.begin(), order.end(), v) != order.end())
+            continue;
+        auto& r = xi[v];
+        double res = 1e300;
+        for (int it = 0; it != 30 && res > 1e-10 * h; ++it) {
+            double x[3] = {0, 0, 0}, gref[8][3], J[3][3] = {{0}};
+            hex_shape_gradients(&r[0], gref);
+            for (int k = 0; k != 8; ++k) {
+                const double N = hex_shape_value(k, &r[0]);
+                for (int i = 0; i != 3; ++i) {
+                    x[i] += hc[3 * k + i] * N;
+                    for (int j = 0; j != 3; ++j)
+                        J[i][j] += hc[3 * k + i] * gref[k][j];
+                }
+            }
+            double f[3];
+            for (int i = 0; i != 3; ++i)
+                f[i] = corners[3 * v + i] - x[i];
+            res = norm<3>(array<double, 3> {f[0], f[1], f[2]});
+            const double det = J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1])
+                - J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0])
+                + J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+            if (!(fabs(det) > 0))
+                return false;
+            // Cramer's rule for J dxi = f
+            for (int c = 0; c != 3; ++c) {
+                double M[3][3];
+                for (int i = 0; i != 3; ++i)
+                    for (int j = 0; j != 3; ++j)
+                        M[i][j] = j == c ? f[i] : J[i][j];
+                r[c] += (M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1])
+                         - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+                         + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0])) / det;
+            }
+        }
+        if (res > 1e-6 * h)
+            return false;
+        for (auto& c : r) {
+            if (c < -0.05 || c > 1.05)
+                return false;
+            c = min(1.0, max(0.0, c));
+        }
+    }
+    return true;
+}
+
+// Recognise a polyhedron as a hexahedron with extra nodes on its edges/faces (faults, hanging
+// nodes): faces are merged across edges with dihedral angle < 30 degrees. On success, order holds
+// the 8 corners in Dune order and xi the reference coordinates of every node.
+bool
+logical_hex(const double* const corners,
+            const int num_corners,
+            const int* const faces,
+            const int* const num_face_edges,
+            const int num_faces,
+            array<int, 8>& order,
+            vector<array<double, 3>>& xi)
+{
+    vector<array<double, 3>> nrm(num_faces);
+    vector<int> start(num_faces + 1, 0);
+    for (int f = 0; f != num_faces; ++f)
+        start[f + 1] = start[f] + num_face_edges[f];
+    map<pair<int, int>, vector<int>> edge_faces;
+    for (int f = 0; f != num_faces; ++f) {
+        array<double, 3> nn {0, 0, 0}; // Newell normal
+        const int m = num_face_edges[f];
+        for (int i = 0; i != m; ++i) {
+            const double* p = &corners[3 * faces[start[f] + i]];
+            const double* q = &corners[3 * faces[start[f] + (i + 1) % m]];
+            nn[0] += (p[1] - q[1]) * (p[2] + q[2]);
+            nn[1] += (p[2] - q[2]) * (p[0] + q[0]);
+            nn[2] += (p[0] - q[0]) * (p[1] + q[1]);
+            const int u = faces[start[f] + i], v = faces[start[f] + (i + 1) % m];
+            if (u != v)
+                edge_faces[{min(u, v), max(u, v)}].push_back(f);
+        }
+        const double l = norm<3>(nn);
+        if (!(l > 0))
+            return false;
+        for (auto& x : nn)
+            x /= l;
+        nrm[f] = nn;
+    }
+    vector<int> root(num_faces);
+    iota(root.begin(), root.end(), 0);
+    const auto find = [&](int f) { while (root[f] != f) f = root[f] = root[root[f]]; return f; };
+    const double cos_tol = cos(M_PI / 6);
+    for (const auto& [e, fs] : edge_faces) {
+        if (fs.size() != 2)
+            return false;
+        const auto& a = nrm[fs[0]];
+        const auto& b = nrm[fs[1]];
+        if (a[0] * b[0] + a[1] * b[1] + a[2] * b[2] > cos_tol)
+            root[find(fs[0])] = find(fs[1]);
+    }
+    map<int, int> lface; // root -> logical face id
+    for (int f = 0; f != num_faces; ++f)
+        lface.emplace(find(f), int(lface.size()));
+    if (lface.size() != 6)
+        return false;
+    vector<set<int>> node_lf(num_corners);
+    for (int f = 0; f != num_faces; ++f)
+        for (int i = 0; i != num_face_edges[f]; ++i)
+            node_lf[faces[start[f] + i]].insert(lface[find(f)]);
+    vector<int> cid(num_corners, -1), cnode;
+    for (int v = 0; v != num_corners; ++v) {
+        if (node_lf[v].size() > 3)
+            return false;
+        if (node_lf[v].size() == 3) {
+            cid[v] = int(cnode.size());
+            cnode.push_back(v);
+        }
+    }
+    if (cnode.size() != 8)
+        return false;
+    // corners of each logical face, in boundary order
+    vector<int> quads;
+    for (const auto& [r, id] : lface) {
+        map<int, int> next;
+        int nbnd = 0;
+        for (int f = 0; f != num_faces; ++f) {
+            if (find(f) != r)
+                continue;
+            const int m = num_face_edges[f];
+            for (int i = 0; i != m; ++i) {
+                const int u = faces[start[f] + i], v = faces[start[f] + (i + 1) % m];
+                if (u == v)
+                    continue;
+                const auto& fs = edge_faces[{min(u, v), max(u, v)}];
+                const int other = fs[0] == f ? fs[1] : fs[0];
+                if (find(other) == r)
+                    continue;
+                if (!next.emplace(u, v).second)
+                    return false;
+                ++nbnd;
+            }
+        }
+        int v0 = -1;
+        for (const auto& [u, v] : next)
+            if (cid[u] >= 0) { v0 = u; break; }
+        if (v0 < 0)
+            return false;
+        vector<int> qc;
+        int v = v0, steps = 0;
+        do {
+            if (cid[v] >= 0)
+                qc.push_back(cid[v]);
+            const auto it = next.find(v);
+            if (it == next.end())
+                return false;
+            v = it->second;
+        } while (v != v0 && ++steps <= nbnd);
+        if (v != v0 || steps + 1 != nbnd || qc.size() != 4)
+            return false;
+        quads.insert(quads.end(), qc.begin(), qc.end());
+    }
+    vector<double> cc(24);
+    for (int k = 0; k != 8; ++k)
+        for (int d = 0; d != 3; ++d)
+            cc[3 * k + d] = corners[3 * cnode[k] + d];
+    const int nfe4[6] = {4, 4, 4, 4, 4, 4};
+    array<int, 8> ord;
+    if (!hex_corner_ordering(&cc[0], 8, &quads[0], nfe4, 6, ord))
+        return false;
+    for (int k = 0; k != 8; ++k)
+        order[k] = cnode[ord[k]];
+    return extra_node_xi(corners, num_corners, order, xi);
+}
+
+// S = C^T K_smooth C + R^T S_trace R, C the corner selection and R = I - (trilinear interpolation
+// of the corners); R = 0 on plain hexes. Pure TRACE when no well-conditioned corner hex exists.
+// hex_corners: the cell's 8 corners (local node ids, Dune order) if the grid knows them.
+// The cell's 8 hex corners (right-handed order) and the reference coordinates xi of every other
+// node; plain = no other nodes. False when the cell is no usable hex.
+bool
+hex_frame_3D(const double* const corners,
+             const int num_corners,
+             const int* const faces,
+             const int* const num_face_edges,
+             const int num_faces,
+             const int* const hex_corners,
+             array<int, 8>& order,
+             vector<array<double, 3>>& xi,
+             bool& plain)
+{
+    plain = false;
+    if (hex_corners) {
+        // collapsed corners share a node: a degenerate hex whose tied corners add up below
+        copy(hex_corners, hex_corners + 8, order.begin());
+        const int distinct = int(set<int>(order.begin(), order.end()).size());
+        if (distinct < 4)
+            return false;
+        array<double, 24> hc;
+        for (int k = 0; k != 8; ++k)
+            for (int d = 0; d != 3; ++d)
+                hc[3 * k + d] = corners[3 * order[k] + d];
+        double g[8][3];
+        const double centre[3] = {0.5, 0.5, 0.5};
+        if (hex_physical_gradients(&hc[0], centre, g) < 0) // left-handed: mirror in x
+            for (int k = 0; k != 8; k += 2)
+                swap(order[k], order[k + 1]);
+        plain = num_corners == distinct;
+        return plain || extra_node_xi(corners, num_corners, order, xi);
+    }
+    plain = hex_corner_ordering(corners, num_corners, faces, num_face_edges, num_faces, order);
+    return plain || logical_hex(corners, num_corners, faces, num_face_edges, num_faces, order, xi);
+}
+
+vector<double>
+compute_S_smooth_hg_3D(const double* const corners,
+                       const int num_corners,
+                       const int* const faces,
+                       const int* const num_face_edges,
+                       const int num_faces,
+                       const double volume,
+                       const double young,
+                       const double poisson,
+                       const int* const hex_corners,
+                       const char* const corner_mask)
+{
+    const auto trace = [&] {
+        return compute_S_trace_3D(corners, num_corners, faces, num_face_edges, num_faces, volume, young, poisson,
+                                  corner_mask);
+    };
+    array<int, 8> order;
+    vector<array<double, 3>> xi;
+    bool plain = false;
+    if (!hex_frame_3D(corners, num_corners, faces, num_face_edges, num_faces, hex_corners, order, xi, plain))
+        return trace();
+    array<double, 24> hc;
+    for (int k = 0; k != 8; ++k)
+        for (int d = 0; d != 3; ++d)
+            hc[3 * k + d] = corners[3 * order[k] + d];
+    const double mu = young / (2 * (1 + poisson));
+    vector<double> Ks(24 * 24);
+    // with extra nodes, P mixes them into the corner values: keep S off the linear part
+    if (!smooth_hex_energy(&hc[0], capped_lambda(young, poisson), mu, !plain, &Ks[0]))
+        return trace();
+    const int n = 3 * num_corners;
+    vector<double> S(n * n, 0.0);
+    for (int a = 0; a != 24; ++a)
+        for (int b = 0; b != 24; ++b)
+            S[(3 * order[a / 3] + a % 3) * n + 3 * order[b / 3] + b % 3] += Ks[a * 24 + b];
+    if (plain)
+        return S;
+    // scalar R (num_corners^2); S_trace acts identically on each component
+    const int m = num_corners;
+    vector<double> R(m * m, 0.0);
+    vector<bool> is_corner(m, false);
+    for (int k = 0; k != 8; ++k)
+        is_corner[order[k]] = true;
+    for (int v = 0; v != m; ++v) {
+        if (is_corner[v])
+            continue;
+        R[v * m + v] = 1;
+        for (int k = 0; k != 8; ++k)
+            R[v * m + order[k]] -= hex_shape_value(k, &xi[v][0]);
+    }
+    const auto St = trace();
+    vector<double> Ts(m * m, 0.0), TR(m * m, 0.0);
+    for (int i = 0; i != m; ++i)
+        for (int j = 0; j != m; ++j)
+            Ts[i * m + j] = St[(3 * i) * n + 3 * j];
+    for (int i = 0; i != m; ++i)
+        for (int k = 0; k != m; ++k)
+            if (Ts[i * m + k] != 0)
+                for (int j = 0; j != m; ++j)
+                    TR[i * m + j] += Ts[i * m + k] * R[k * m + j];
+    for (int i = 0; i != m; ++i)
+        for (int k = 0; k != m; ++k)
+            if (R[k * m + i] != 0)
+                for (int j = 0; j != m; ++j) {
+                    const double v = R[k * m + i] * TR[k * m + j];
+                    for (int d = 0; d != 3; ++d)
+                        S[(3 * i + d) * n + 3 * j + d] += v;
+                }
+    return S;
+}
+
+// SIMPLE's alpha I on plain hexes. With extra nodes: alpha (I - 1/8) on the 8 corners, alpha w on
+// each extra node (w -> 0 at a corner) and a pin to the corners' trilinear field that grows like 1/t
+// there, so K tends to the plain hex's as extra nodes merge with corners. Empty if no hex frame.
+vector<double>
+compute_S_continuous_simple_3D(const double* const corners,
+                               const int num_corners,
+                               const int* const faces,
+                               const int* const num_face_edges,
+                               const int num_faces,
+                               const double volume,
+                               const double young,
+                               const double poisson,
+                               const int* const hex_corners)
+{
+    array<int, 8> order;
+    vector<array<double, 3>> xi;
+    bool plain = false;
+    if (!hex_frame_3D(corners, num_corners, faces, num_face_edges, num_faces, hex_corners, order, xi, plain))
+        return {};
+    array<double, 24> hc;
+    double mid[3] = {0, 0, 0};
+    for (int k = 0; k != 8; ++k)
+        for (int d = 0; d != 3; ++d) {
+            hc[3 * k + d] = corners[3 * order[k] + d];
+            mid[d] += hc[3 * k + d] / 8;
+        }
+    const int m = num_corners;
+    const int n = 3 * m;
+    const double trD = trace(compute_D_3D(young, poisson));
+    double tn = 0;
+    for (double v : compute_Nc_3D(&hc[0], 8))
+        tn += v * v;
+    if (plain)
+        return identity_matrix(volume * trD / tn, n);
+
+    vector<bool> is_corner(m, false);
+    for (int k = 0; k != 8; ++k)
+        is_corner[order[k]] = true;
+    // t: reference distance of an extra node to the nearest corner, in (0, 1/2]
+    vector<double> t(m, 0.0), w(m, 1.0);
+    for (int v = 0; v != m; ++v) {
+        if (is_corner[v])
+            continue;
+        for (int d = 0; d != 3; ++d)
+            t[v] = max(t[v], min(xi[v][d], 1 - xi[v][d]));
+        t[v] = max(t[v], 1e-300);
+        w[v] = min(1.0, 2 * t[v]);
+        // the extra node's |Nc|^2 about the corner mean, weighted like its alpha term
+        double p[6];
+        for (int d = 0; d != 3; ++d)
+            p[d] = corners[3 * v + d], p[3 + d] = 2 * mid[d] - corners[3 * v + d];
+        double tv = 0;
+        for (double x : compute_Nc_3D(p, 2))
+            tv += x * x;
+        tn += w[v] * tv / 2;
+    }
+    const double alpha = volume * trD / tn;
+
+    vector<double> S(n * n, 0.0);
+    vector<double> R(m);
+    for (int v = 0; v != m; ++v) {
+        if (is_corner[v]) { // blind to the node mean, which the extra nodes shift
+            for (int k = 0; k != 8; ++k)
+                for (int d = 0; d != 3; ++d)
+                    S[(3 * v + d) * n + 3 * order[k] + d] += alpha * ((order[k] == v) - 0.125);
+            continue;
+        }
+        for (int d = 0; d != 3; ++d)
+            S[(3 * v + d) * n + 3 * v + d] += alpha * w[v];
+        const double pin = alpha * max(0.0, 0.5 / t[v] - 1);
+        if (pin == 0)
+            continue;
+        fill(R.begin(), R.end(), 0.0); // departure of node v from the corners' trilinear field
+        R[v] = 1;
+        for (int k = 0; k != 8; ++k)
+            R[order[k]] -= hex_shape_value(k, &xi[v][0]);
+        for (int i = 0; i != m; ++i)
+            for (int j = 0; j != m; ++j) {
+                const double val = pin * R[i] * R[j];
+                if (val != 0)
+                    for (int d = 0; d != 3; ++d)
+                        S[(3 * i + d) * n + 3 * j + d] += val;
+            }
+    }
+    return S;
+}
+
+// 2D: smooth quad energy on quadrilaterals (perimeter order), TRACE on other polygons.
+vector<double>
+compute_S_smooth_hg_2D(const double* const corners, const int num_corners, const double area,
+                       const double young, const double poisson)
+{
+    if (num_corners == 4) {
+        // Dune corner order, mirrored for clockwise input so the Jacobian is positive
+        const double* c = corners;
+        const bool ccw = (c[2] - c[0]) * (c[7] - c[1]) - (c[3] - c[1]) * (c[6] - c[0]) > 0;
+        const int p[4] = {ccw ? 0 : 1, ccw ? 1 : 0, ccw ? 3 : 2, ccw ? 2 : 3};
+        array<double, 8> qc;
+        for (int k = 0; k != 4; ++k)
+            for (int d = 0; d != 2; ++d)
+                qc[2 * k + d] = corners[2 * p[k] + d];
+        const double mu = young / (2 * (1 + poisson));
+        vector<double> Ks(64);
+        if (smooth_quad_energy(&qc[0], capped_lambda(young, poisson), mu, &Ks[0])) {
+            vector<double> S(64);
+            for (int a = 0; a != 8; ++a)
+                for (int b = 0; b != 8; ++b)
+                    S[(2 * p[a / 2] + a % 2) * 8 + 2 * p[b / 2] + b % 2] = Ks[a * 8 + b];
+            return S;
+        }
+    }
+    return compute_S_trace_2D(corners, num_corners, area, young, poisson);
+}
+
+} // anonymous namespace
 
 // ----------------------------------------------------------------------------
 void
@@ -1935,13 +3288,37 @@ assemble_stiffness_matrix_2D(const double* const points,
                              const double young,
                              const double poisson,
                              const StabilityChoice stability_choice,
-                             std::vector<double>& target)
+                             vector<double>& target)
 // ----------------------------------------------------------------------------
 {
+    check_stability_choice(stability_choice);
     // collect all affected points consecutively in one vector
     const auto corners = pick_points<2>(points, corner_ixs, num_corners);
 
-    const double area = ::element_volume_2D(&corners[0], num_corners);
+    const double area = element_volume_2D(&corners[0], num_corners);
+
+    // Q1 FEM requested: applicable whenever the cell is a quadrilateral.  The corners
+    // arrive in (counter)clockwise perimeter order; the Dune reference square visits
+    // them in the order 0,1,3,2, so corner 2 and 3 must be swapped.
+    if (is_fem_choice(stability_choice) && num_corners == 4) {
+        array<double, 8> qc;
+        const int perm[4] = {0, 1, 3, 2};
+        for (int k = 0; k != 4; ++k) {
+            qc[2 * k] = corners[2 * perm[k]];
+            qc[2 * k + 1] = corners[2 * perm[k] + 1];
+        }
+        target.resize(64);
+        vector<double> Kfem(64);
+        stiffness_matrix_fem_quad_2D(&qc[0], young, poisson, stability_choice == FEM_BBAR, &Kfem[0]);
+        // permute back to perimeter corner ordering
+        for (int a = 0; a != 8; ++a)
+            for (int b = 0; b != 8; ++b) {
+                const int i = 2 * perm[a / 2] + a % 2;
+                const int j = 2 * perm[b / 2] + b % 2;
+                target[i * 8 + j] = Kfem[a * 8 + b];
+            }
+        return;
+    }
 
     // compute all intermediary matrices
     const auto q = compute_q_2D(&corners[0], num_corners);
@@ -1950,12 +3327,18 @@ assemble_stiffness_matrix_2D(const double* const points,
     const auto Wr = compute_Wr_2D(q);
     const auto Wc = compute_Wc_2D(q);
     const auto D = compute_D_2D(young, poisson);
-    // const auto S = compute_S(Nc, D, num_corners, area, 2);
     const auto ImP = compute_ImP(Nr, Nc, Wr, Wc, 2);
 
     // do the final assembly of matrices, and write result to target
     target.resize(pow(2 * num_corners, 2));
-    final_assembly(Wc, D, Nc, ImP, stability_choice, area, num_corners, 2, &target[0]);
+    if (stability_choice != SIMPLE && stability_choice != CONTINUOUS_SIMPLE) {
+        const auto S = stability_choice != SMOOTH_HOURGLASS
+            ? compute_S_trace_2D(&corners[0], num_corners, area, young, poisson)
+            : compute_S_smooth_hg_2D(&corners[0], num_corners, area, young, poisson);
+        final_assembly(Wc, D, Nc, ImP, corners, stability_choice, area, num_corners, 2, &target[0], &S);
+        return;
+    }
+    final_assembly(Wc, D, Nc, ImP, corners, stability_choice, area, num_corners, 2, &target[0]);
 }
 
 // ----------------------------------------------------------------------------
@@ -1967,61 +3350,210 @@ assemble_stiffness_matrix_3D(const double* const points,
                              const double young,
                              const double poisson,
                              const StabilityChoice stability_choice,
-                             std::array<double, 3>& centroid,
-                             std::vector<int>& indexing,
-                             std::vector<double>& target)
+                             array<double, 3>& centroid,
+                             vector<int>& indexing,
+                             vector<double>& target,
+                             const int* const hex_corners,
+                             const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
-    // compute mapping between local vertex indices (0, 1, ... Ne) to
-    // indexing in the global 'points' vector (0, 1, .....N)
-    const auto reindex = global_to_local_indexing(faces, num_face_edges, num_faces, indexing);
-    const int num_corners = int(indexing.size());
-    const int num_face_entries = std::accumulate(num_face_edges, num_face_edges + num_faces, 0);
+    LocalCell cell;
+    prepare_cell_3D(points, faces, num_face_edges, num_faces, corner_mask, cell);
+    centroid = cell.centroid;
+    indexing = cell.indexing;
+    stiffness_matrix_3D(cell, points, num_face_edges, num_faces, young, poisson, stability_choice, target,
+                        hex_corners, corner_mask);
+}
 
-    // make local list of corner coordinates, and a locally indexed version of
-    // 'faces'
-    const auto corners_loc = pick_points<3>(points, &indexing[0], num_corners);
-    std::vector<int> faces_loc(num_face_entries);
-    std::transform(faces, faces + num_face_entries, faces_loc.begin(), [&reindex](const int I) {
-        return reindex.find(I)->second;
-    });
+// ----------------------------------------------------------------------------
+void
+stiffness_matrix_3D(const LocalCell& cell,
+                    const double* const points,
+                    const int* const num_face_edges,
+                    const int num_faces,
+                    const double young,
+                    const double poisson,
+                    const StabilityChoice stability_choice,
+                    vector<double>& target,
+                    const int* const hex_corners,
+                    const char* const corner_mask)
+// ----------------------------------------------------------------------------
+{
+    check_stability_choice(stability_choice);
+    const int num_corners = cell.num_corners();
+    const auto& indexing = cell.indexing;
+    const auto& reindex = cell.reindex;
+    const auto& corners_loc = cell.corners;
+    const auto& faces_loc = cell.faces;
+    const double volume = cell.volume;
+    const auto& outward_normals = cell.outward_normals;
 
-    double volume; // computed in 'compute_cell_geometry' below
-    std::vector<double> outward_normals,
-        face_centroids; // computed in 'compute_cell_geometry' below
-    std::array<double, 3> star_point; // computed in 'compute_cell_geometry' below
-    compute_cell_geometry(&corners_loc[0],
-                          num_corners,
-                          &faces_loc[0],
-                          num_face_edges,
-                          num_faces,
-                          outward_normals,
-                          face_centroids,
-                          centroid,
-                          star_point,
-                          volume);
+    // the given corners are used only if all of them are nodes of the cell
+    array<int, 8> hex_loc;
+    bool have_hex = hex_corners != nullptr;
+    for (int k = 0; have_hex && k != 8; ++k) {
+        const auto it = reindex.find(hex_corners[k]);
+        if (it != reindex.end()) {
+            hex_loc[k] = it->second;
+            continue;
+        }
+        // a collapsed corner may be a separate point at the same place as a cell node
+        const double* p = &points[3 * hex_corners[k]];
+        have_hex = false;
+        for (int v = 0; v != num_corners && !have_hex; ++v) {
+            const double* q = &points[3 * indexing[v]];
+            if (fabs(p[0] - q[0]) + fabs(p[1] - q[1]) + fabs(p[2] - q[2]) <= 1e-9 * (1 + fabs(q[2]))) {
+                hex_loc[k] = v;
+                have_hex = true;
+            }
+        }
+    }
 
-    // // compute all intermediary matrices
+    // Q1 FEM requested: applicable whenever the cell is a topological hexahedron.
+    // Non-hex cells fall through to VEM with TRACE stabilization.
+    if (is_fem_choice(stability_choice)) {
+        array<int, 8> order;
+        if (hex_corner_ordering(
+                &corners_loc[0], num_corners, &faces_loc[0], num_face_edges, num_faces, order)) {
+            array<double, 24> hc;
+            for (int k = 0; k != 8; ++k)
+                for (int d = 0; d != 3; ++d)
+                    hc[3 * k + d] = corners_loc[3 * order[k] + d];
+            vector<double> Kfem(24 * 24);
+            stiffness_matrix_fem_hex_3D(
+                &hc[0], young, poisson, stability_choice == FEM_BBAR, &Kfem[0]);
+            // scatter from reference-hex dof ordering back to local corner ordering
+            target.assign(pow(3 * num_corners, 2), 0.0);
+            const int n = 3 * num_corners;
+            for (int a = 0; a != 24; ++a)
+                for (int b = 0; b != 24; ++b) {
+                    const int i = 3 * order[a / 3] + a % 3;
+                    const int j = 3 * order[b / 3] + b % 3;
+                    target[i * n + j] = Kfem[a * 24 + b];
+                }
+            return;
+        }
+    }
+
+    // compute all intermediary matrices
     const auto q = compute_q_3D(&corners_loc[0],
                                 int(corners_loc.size() / 3),
                                 &faces_loc[0],
                                 num_face_edges,
                                 num_faces,
                                 volume,
-                                outward_normals);
-
+                                outward_normals,
+                                corner_mask);
     const auto Nr = compute_Nr_3D(&corners_loc[0], num_corners);
     const auto Nc = compute_Nc_3D(&corners_loc[0], num_corners);
     const auto Wr = compute_Wr_3D(q);
     const auto Wc = compute_Wc_3D(q);
     const auto D = compute_D_3D(young, poisson);
-
-    // const auto S = compute_S(Nc, D, num_corners, volume, 3);
     const auto ImP = compute_ImP(Nr, Nc, Wr, Wc, 3);
 
-    // // do the final assembly of matrices, and write result to target
+    // do the final assembly of matrices, and write result to target
     target.resize(pow(3 * num_corners, 2));
-    final_assembly(Wc, D, Nc, ImP, stability_choice, volume, num_corners, 3, &target[0]);
+    if (stability_choice != SIMPLE && stability_choice != CONTINUOUS_SIMPLE) {
+        const auto S = stability_choice != SMOOTH_HOURGLASS
+            ? compute_S_trace_3D(&corners_loc[0], num_corners, &faces_loc[0], num_face_edges, num_faces,
+                                 volume, young, poisson, corner_mask)
+            : compute_S_smooth_hg_3D(&corners_loc[0], num_corners, &faces_loc[0], num_face_edges, num_faces,
+                                     volume, young, poisson, have_hex ? &hex_loc[0] : nullptr, corner_mask);
+        final_assembly(Wc, D, Nc, ImP, corners_loc, stability_choice, volume, num_corners, 3, &target[0], &S);
+        return;
+    }
+    if (stability_choice == CONTINUOUS_SIMPLE) {
+        const auto S = compute_S_continuous_simple_3D(&corners_loc[0], num_corners, &faces_loc[0], num_face_edges,
+                                                      num_faces, volume, young, poisson,
+                                                      have_hex ? &hex_loc[0] : nullptr);
+        final_assembly(Wc, D, Nc, ImP, corners_loc, stability_choice, volume, num_corners, 3, &target[0],
+                       S.empty() ? nullptr : &S);
+        return;
+    }
+    final_assembly(Wc, D, Nc, ImP, corners_loc, stability_choice, volume, num_corners, 3, &target[0]);
+}
+
+// Rows of the cell's stress (D Wc^T) or strain (Wc^T) operator, 6 x 3n.
+vector<double>
+stress_matrix_3D(const LocalCell& cell,
+                 const int* const num_face_edges,
+                 const int num_faces,
+                 const double young,
+                 const double poisson,
+                 const bool do_stress,
+                 const char* const corner_mask)
+{
+    const auto q = compute_q_3D(&cell.corners[0],
+                                cell.num_corners(),
+                                &cell.faces[0],
+                                num_face_edges,
+                                num_faces,
+                                cell.volume,
+                                cell.outward_normals,
+                                corner_mask);
+    const int lsdim = 6;
+    const int totdim = 3 * cell.num_corners();
+    const auto Wc = compute_Wc_3D(q);
+    if (do_stress) {
+        const auto D = compute_D_3D(young, poisson);
+        return matmul(&D[0], lsdim, lsdim, false, &Wc[0], totdim, lsdim, true);
+    }
+    vector<double> matrix(lsdim * totdim, 0.0);
+    for (int i = 0; i < lsdim; ++i) {
+        for (int j = 0; j < totdim; ++j) {
+            matrix[i * totdim + j] = Wc[j * lsdim + i];
+        }
+    }
+    return matrix;
+}
+
+void
+stress_rows_3D(const LocalCell& cell,
+               const int* const num_face_edges,
+               const int num_faces,
+               const double young,
+               const double poisson,
+               const int cell_ix,
+               const bool do_stress,
+               const char* const corner_mask,
+               vector<tuple<int, int, double>>& stressmat)
+{
+    const auto matrix = stress_matrix_3D(cell, num_face_edges, num_faces, young, poisson, do_stress, corner_mask);
+    const int lsdim = 6;
+    const int totdim = 3 * cell.num_corners();
+    for (int i = 0; i < lsdim; ++i) {
+        for (int j = 0; j < totdim; ++j) {
+            double val = matrix[i * totdim + j];
+            if (i > 2 && do_stress) {
+                val /= 2.0;
+            }
+            stressmat.push_back(tuple<int, int, double> {lsdim * cell_ix + i, 3 * cell.indexing[j / 3] + j % 3, val});
+        }
+    }
+}
+
+void
+load_gradient_rows_3D(const LocalCell& cell,
+                      const int* const num_face_edges,
+                      const int num_faces,
+                      const int cell_ix,
+                      const char* const corner_mask,
+                      vector<tuple<int, int, double>>& div)
+{
+    // q with unit volume is z_i / 2, see potential_gradient_force_3D
+    const auto qv = compute_q_3D(&cell.corners[0],
+                                 cell.num_corners(),
+                                 &cell.faces[0],
+                                 num_face_edges,
+                                 num_faces,
+                                 1,
+                                 cell.outward_normals,
+                                 corner_mask);
+    for (int c = 0; c != cell.num_corners(); ++c) {
+        for (int d = 0; d != 3; ++d) {
+            div.push_back(tuple<int, int, double> {3 * cell.indexing[c] + d, cell_ix, 2 * qv[3 * c + d]});
+        }
+    }
 }
 
 void
@@ -2034,169 +3566,85 @@ calculate_stress_3D_local(const double* const points,
                           const std::vector<double>& disp, /// global displacement
                           const int cell,
                           std::array<double, 6>& stress,
-                          std::vector<std::tuple<int, int, double>>& stressmat,
+                          vector<tuple<int, int, double>>& stressmat,
                           bool do_matrix,
-                          bool do_stress)
+                          bool do_stress,
+                          const char* const corner_mask)
 // ----------------------------------------------------------------------------
 {
-    std::array<double, 3> centroid;
-    std::vector<int> indexing;
-    std::vector<double> target;
+    LocalCell local;
+    prepare_cell_3D(points, faces, num_face_edges, num_faces, corner_mask, local);
+    const auto& indexing = local.indexing;
+    const int lsdim = 6;
+    const int totdim = 3 * local.num_corners();
+    const auto matrix = stress_matrix_3D(local, num_face_edges, num_faces, young, poisson, do_stress, corner_mask);
 
-    // compute mapping between local vertex indices (0, 1, ... Ne) to
-    // indexing in the global 'points' vector (0, 1, .....N)
-    const auto reindex = global_to_local_indexing(faces, num_face_edges, num_faces, indexing);
-    const int num_corners = int(indexing.size());
-    const int num_face_entries = std::accumulate(num_face_edges, num_face_edges + num_faces, 0);
-
-    // make local list of corner coordinates, and a locally indexed version of
-    // 'faces'
-    const auto corners_loc = pick_points<3>(points, &indexing[0], num_corners);
-    std::vector<int> faces_loc(num_face_entries);
-    std::transform(faces, faces + num_face_entries, faces_loc.begin(), [&reindex](const int I) {
-        return reindex.find(I)->second;
-    });
-
-    double volume; // computed in 'compute_cell_geometry' below
-    std::vector<double> outward_normals,
-        face_centroids; // computed in 'compute_cell_geometry' below
-    std::array<double, 3> star_point; // computed in 'compute_cell_geometry' below
-    compute_cell_geometry(&corners_loc[0],
-                          num_corners,
-                          &faces_loc[0],
-                          num_face_edges,
-                          num_faces,
-                          outward_normals,
-                          face_centroids,
-                          centroid,
-                          star_point,
-                          volume);
-
-    // // compute all intermediary matrices
-    const auto q = compute_q_3D(&corners_loc[0],
-                                int(corners_loc.size() / 3),
-                                &faces_loc[0],
-                                num_face_edges,
-                                num_faces,
-                                volume,
-                                outward_normals);
-
-    // const auto Nr = compute_Nr_3D(&corners_loc[0], num_corners);
-    // const auto Nc = compute_Nc_3D(&corners_loc[0], num_corners);
-    // const auto Wr = compute_Wr_3D(q);
-
-    const int dim = 3;
-    // assert(dim == 2 || dim == 3);
-    const int lsdim = (dim == 2) ? 3 : 6; // dimension of "linear strain space"
-    const int totdim = dim * num_corners; // total number of unknowns
-    const auto Wc = compute_Wc_3D(q);
-    std::vector<double> matrix(lsdim * totdim, 0.0);
-
-    if (do_stress) {
-        const auto D = compute_D_3D(young, poisson);
-        // compute stiffness matrix components
-        const auto DWct = matmul(&D[0], lsdim, lsdim, false, &Wc[0], totdim, lsdim, true);
-        matrix = DWct;
-    } else {
-        for (int i = 0; i < lsdim; ++i) {
-            for (int j = 0; j < totdim; ++j) {
-                matrix[i * totdim + j] = Wc[j * lsdim + i];
-            }
-        }
-    }
-
-    std::vector<double> local_disp(indexing.size() * 3);
-    std::vector<int> global_index(indexing.size() * 3);
-
-    for (std::size_t i = 0; i < indexing.size(); ++i) {
-        for (std::size_t d = 0; d != 3; ++d) {
+    std::vector<double> local_disp;
+    local_disp.resize(indexing.size() * 3);
+    std::vector<int> global_index;
+    global_index.resize(indexing.size() * 3);
+    for (size_t i = 0; i < indexing.size(); ++i) {
+        for (size_t d = 0; d != 3; ++d) {
             local_disp[3 * i + d] = disp[3 * indexing[i] + d];
             global_index[3 * i + d] = 3 * indexing[i] + d;
         }
     }
-
     for (int i = 0; i < lsdim; ++i) {
         for (int j = 0; j < totdim; ++j) {
             stress[i] += matrix[i * totdim + j] * local_disp[j];
-
             if (do_matrix) {
-                const int I = lsdim * cell + i;
-                const int J = global_index[j];
+                int I = lsdim * cell + i;
+                int J = global_index[j];
                 double val = matrix[i * totdim + j];
-
-                if (do_stress && (i > 2)) {
-                    val /= 2;
+                if (i > 2 && do_stress) {
+                    val /= 2.0;
                 }
-
-                stressmat.emplace_back(I, J, val);
+                stressmat.push_back(tuple<int, int, double> {I, J, val});
             }
         }
     }
-
     if (do_stress) {
         for (int i = 3; i < lsdim; ++i) {
             stress[i] /= 2;
         }
     }
 }
-
-// ----------------------------------------------------------------------------
-// requires that corner points are already ordered consecutively
-double
-face_integral(const double* const corners,
-              const int num_corners,
-              const int dim,
-              const double* const corner_values)
-// ----------------------------------------------------------------------------
-{
-    assert(dim == 2 || dim == 3);
-
-    return (dim == 2) ? face_integral_impl<2>(corners, num_corners, corner_values)
-                      : face_integral_impl<3>(corners, num_corners, corner_values);
-}
-
 // ----------------------------------------------------------------------------
 void
-matprint(const double* data, const int r, const int c, const bool transposed, const double zthreshold)
+matprint(const double* data, const int r, const int c, bool transposed, const double zthreshold)
 // ----------------------------------------------------------------------------
 {
-    const auto dim = transposed ? std::make_pair(c, r) : std::make_pair(r, c);
-    const auto stride = transposed ? std::make_pair(1, c) : std::make_pair(c, 1);
+    const pair<int, int> dim = transposed ? make_pair(c, r) : make_pair(r, c);
+    const pair<int, int> stride = transposed ? make_pair(1, c) : make_pair(c, 1);
 
-    for (int i = 0; i != dim.first; ++i) {
-        for (int j = 0; j != dim.second; ++j) {
-            std::cout << std::setw(12)
-                      << ((abs(data[i * stride.first + j * stride.second]) <= zthreshold)
-                              ? std::fixed
-                              : std::scientific)
-                      << ((abs(data[i * stride.first + j * stride.second]) <= zthreshold)
-                              ? std::setprecision(0)
-                              : std::setprecision(2))
-                      << (abs(data[i * stride.first + j * stride.second]) <= zthreshold
-                              ? 0
-                              : data[i * stride.first + j * stride.second])
-                      << (j == dim.second - 1 ? "\n" : "");
-        }
-    }
+    for (int i = 0; i != dim.first; ++i)
+        for (int j = 0; j != dim.second; ++j)
+            cout << setw(12)
+                 << ((abs(data[i * stride.first + j * stride.second]) <= zthreshold) ? fixed
+                                                                                     : scientific)
+                 << ((abs(data[i * stride.first + j * stride.second]) <= zthreshold) ? setprecision(0)
+                                                                                     : setprecision(2))
+                 << (abs(data[i * stride.first + j * stride.second]) <= zthreshold
+                         ? 0
+                         : data[i * stride.first + j * stride.second])
+                 << (j == dim.second - 1 ? "\n" : "");
 }
 
 // ----------------------------------------------------------------------------
-std::vector<double>
-sparse2full(const std::vector<std::tuple<int, int, double>>& nz, const int r, const int c)
+vector<double>
+sparse2full(const vector<tuple<int, int, double>>& nz, const int r, const int c)
 // ----------------------------------------------------------------------------
 {
-    std::vector<double> result(r * c, 0);
-
-    for (const auto& [i, j, v] : nz) {
-        const int ix = i * r + j;
-
-        assert(ix < static_cast<int>(result.size()));
-
-        result[ix] += v;
+    vector<double> result(r * c, 0);
+    for (auto it = nz.begin(); it != nz.end(); ++it) {
+        const int ix = get<0>(*it) * r + get<1>(*it);
+        assert(ix < int(result.size()));
+        result[ix] += get<2>(*it);
     }
-
     return result;
 }
+
+
 
 // ----------------------------------------------------------------------------
 // Return unsigned tetrahedron volume
@@ -2215,7 +3663,7 @@ tetrahedron_volume(const double* const p1,
 }
 
 // ----------------------------------------------------------------------------
-std::array<double, 2>
+array<double, 2>
 centroid_2D(const double* const points, const int num_points)
 // ----------------------------------------------------------------------------
 {
@@ -2226,17 +3674,14 @@ centroid_2D(const double* const points, const int num_points)
     // We need the signed area, so cannot use the element_volume_2D function.
     // Instead, we compute the area alongside with the centroid coordinates below
 
-    std::array<double, 2> result {0, 0};
+    array<double, 2> result {0, 0};
     double area = 0;
     for (int i = 0, inext = 1; i != num_points; ++i, inext = (i + 1) % num_points) {
         // x_i * y_{i+1} - x_{i+1} * y_i
-        const double fac
-            = (points[2 * i] * points[2 * inext + 1]) - (points[2 * inext] * points[2 * i + 1]);
+        double fac = (points[2 * i] * points[2 * inext + 1]) - (points[2 * inext] * points[2 * i + 1]);
         area += 0.5 * fac;
-
-        for (int d = 0; d != 2; ++d) {
+        for (int d = 0; d != 2; ++d)
             result[d] += (points[2 * i + d] + points[2 * inext + d]) * fac;
-        }
     }
 
     result[0] /= 6 * area;
@@ -2246,36 +3691,66 @@ centroid_2D(const double* const points, const int num_points)
 }
 
 // ---------------------------------------------------------------------------
-// @@ Might fail in case of strongly non-convex faces
-std::array<double, 3>
+// May fail for strongly non-convex faces
+array<double, 3>
 centroid_2D_3D(const double* const points, const int num_points)
 // ----------------------------------------------------------------------------
 {
     // Compute centroid of planar polygon embedded in 3D space.
-    const std::array<double, 3> inside_point = point_average<3>(points, num_points);
 
-    std::array<double, 3> result {0, 0, 0};
+    const array<double, 3> inside_point = point_average<3>(points, num_points);
+
+    array<double, 3> result {0, 0, 0};
     double area = 0;
     for (int i = 0, inext = 1; i != num_points; ++i, inext = (i + 1) % num_points) {
         const double tri_area = triarea<3>(&points[3 * i], &points[3 * inext], &inside_point[0]);
         area += tri_area;
-
-        for (int d = 0; d != 3; ++d) {
+        for (int d = 0; d != 3; ++d)
             result[d] += tri_area * (points[3 * i + d] + points[3 * inext + d] + inside_point[d]) / 3;
-        }
     }
 
-    for (int d = 0; d != 3; ++d) {
+    for (int d = 0; d != 3; ++d)
         result[d] /= area;
-    }
 
     return result;
 }
 
 // ----------------------------------------------------------------------------
-// throw away these functions... only included to allow direct testing of intermediary
-// results
-std::vector<double>
+// requires that corner points are already ordered consecutively
+double
+face_integral(const double* const corners,
+              const int num_corners,
+              const int dim,
+              const double* const corner_values,
+              const char* const corner_mask)
+// ----------------------------------------------------------------------------
+{
+    assert(dim == 2 || dim == 3);
+
+    return dim == 2 ? face_integral_impl<2>(corners, num_corners, corner_values, corner_mask)
+                    : face_integral_impl<3>(corners, num_corners, corner_values, corner_mask);
+}
+
+// ----------------------------------------------------------------------------
+double
+element_volume_2D(const double* const points, const int* const faces, const int num_faces)
+// ----------------------------------------------------------------------------
+{
+    const auto corners = pick_points<2>(points, faces, num_faces);
+    return face_integral(&corners[0], num_faces, 2);
+}
+
+// ----------------------------------------------------------------------------
+double
+element_volume_2D(const double* const corners, const int num_faces)
+// ----------------------------------------------------------------------------
+{
+    return face_integral(corners, num_faces, 2);
+}
+
+// ----------------------------------------------------------------------------
+// throw away these functions... only included to allow direct testing of intermediary results
+vector<double>
 pick_points_2D(const double* pts, const int* const p_ixs, int num_points)
 // ----------------------------------------------------------------------------
 {
@@ -2283,11 +3758,12 @@ pick_points_2D(const double* pts, const int* const p_ixs, int num_points)
 }
 
 // ----------------------------------------------------------------------------
-std::vector<double>
+vector<double>
 pick_points_3D(const double* pts, const int* const p_ixs, int num_points)
 // ----------------------------------------------------------------------------
 {
     return pick_points<3>(pts, p_ixs, num_points);
 }
 
-} // end namespace vem
+
+}; // end namespace vem

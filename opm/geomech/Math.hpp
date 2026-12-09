@@ -17,11 +17,7 @@
   along with OPM.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#ifndef OPM_GEOMECH_MATH_HPP_INCLUDED
-#define OPM_GEOMECH_MATH_HPP_INCLUDED
-
-#include <dune/common/fvector.hh>
-
+#pragma once
 // copy from dumux
 namespace Opm
 {
@@ -33,7 +29,4 @@ crossProduct(const Dune::FieldVector<Scalar, 3>& vec1, const Dune::FieldVector<S
             vec1[2] * vec2[0] - vec1[0] * vec2[2],
             vec1[0] * vec2[1] - vec1[1] * vec2[0]};
 }
-
 } // namespace Opm
-
-#endif // OPM_GEOMECH_MATH_HPP_INCLUDED

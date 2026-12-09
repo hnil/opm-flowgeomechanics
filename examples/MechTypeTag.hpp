@@ -17,86 +17,86 @@
   along with OPM.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#ifndef OPM_MECHTYPETAG_HPP_INCLUDED
-#define OPM_MECHTYPETAG_HPP_INCLUDED
+#include <opm/simulators/flow/FlowProblemBlackoil.hpp>
 
 #include <opm/models/blackoil/blackoillocalresidualtpfa.hh>
-#include <opm/models/discretization/common/baseauxiliarymodule.hh>
 #include <opm/models/discretization/common/tpfalinearizer.hh>
-
-#include <opm/simulators/flow/FlowProblemBlackoil.hpp>
+#include <opm/models/discretization/common/baseauxiliarymodule.hh>
 #include <opm/simulators/wells/BlackoilWellModel.hpp>
-
+#include <opm/models/blackoil/blackoilconvectivemixingmodule.hh>
+#include <opm/models/blackoil/blackoilenergymodules.hh>
+#include <opm/geomech/GeoMechModel.hpp>
+#include <opm/geomech/FlowProblemGeoMech.hpp>
 #include <opm/geomech/BlackoilGeomechWellModel.hpp>
-#include <opm/geomech/BlackoilModelGeomech.hpp>
-#include <opm/geomech/eclgeomechmodel.hh>
-#include <opm/geomech/eclproblemgeomech.hh>
-
-namespace Opm::Properties
+#include <opm/geomech/NonlinearSystemBlackOilReservoirGeoMech.hpp>
+namespace Opm
 {
-namespace TTag
-{
-    struct EclFlowProblemMech
+    namespace Properties
     {
-        using InheritsFrom = std::tuple<FlowProblem>; //?? should it be blackoil
-    };
-} // namespace TTag
+        namespace TTag
+        {
+            struct FlowProblemMech {
+	      using InheritsFrom = std::tuple<FlowProblem> ;//?? should it be blackoil
+            };
+        }
 
-// Set the problem class
-template <class TypeTag>
-struct Problem<TypeTag, TTag::EclFlowProblemMech>
-{
-    using type = EclProblemGeoMech<TypeTag>;
-};
+        // Set the problem class
+        template <class TypeTag>
+        struct Problem<TypeTag, TTag::FlowProblemMech> {
+            using type = FlowProblemGeoMech<TypeTag>;
+        };
 
-template <class TypeTag>
-struct NonlinearSystem<TypeTag, TTag::EclFlowProblemMech>
-{
-    using type = BlackoilModelGeomech<TypeTag>;
-};
+        template <class TypeTag>
+        struct NonlinearSystem<TypeTag, TTag::FlowProblemMech> {
+              using type = NonlinearSystemBlackOilReservoirGeoMech<TypeTag>;
+        };
 
-template <class TypeTag>
-struct EnableMech<TypeTag, TTag::EclFlowProblemMech>
-{
-    static constexpr bool value = true;
-};
+        template <class TypeTag>
+        struct EnableMech<TypeTag, TTag::FlowProblemMech> {
+            static constexpr bool value = true;
+        };
 
-template <class TypeTag>
-struct EnableEnergy<TypeTag, TTag::EclFlowProblemMech>
-{
-    static constexpr bool value = true;
-};
+        template <class TypeTag>
+        struct EnableEnergy<TypeTag, TTag::FlowProblemMech> {
+            static constexpr bool value = true;
+        };
 
-template <class TypeTag>
-struct EnableDiffusion<TypeTag, TTag::EclFlowProblemMech>
-{
-    static constexpr bool value = false;
-};
+        template<class TypeTag>
+        struct EnergyModuleType<TypeTag, TTag::FlowProblemMech>
+        { static constexpr EnergyModules value = EnergyModules::FullyImplicitThermal; };
 
-template <class TypeTag>
-struct EnableDisgasInWater<TypeTag, TTag::EclFlowProblemMech>
-{
-    static constexpr bool value = false;
-};
+        // Per-DOF assembly: the element-driven linearizer skips DOFs without a grid element
+        // (numerical aquifers, auxiliary fracture cells) and leaves their rows empty.
+        template<class TypeTag>
+        struct Linearizer<TypeTag, TTag::FlowProblemMech> { using type = TpfaLinearizer<TypeTag>; };
+
+        template<class TypeTag>
+        struct LocalResidual<TypeTag, TTag::FlowProblemMech> { using type = BlackOilLocalResidualTPFA<TypeTag>; };
+
+        template <class TypeTag>
+        struct EnableDiffusion<TypeTag, TTag::FlowProblemMech> {
+            static constexpr bool value = false;
+        };
+
+        template <class TypeTag>
+        struct EnableDisgasInWater<TypeTag, TTag::FlowProblemMech> {
+            static constexpr bool value = false;
+        };
 
 
-template <class TypeTag>
-struct WellModel<TypeTag, TTag::EclFlowProblemMech>
-{
-    using type = BlackoilGeomechWellModel<TypeTag>;
-    // using type = BlackoilWellModel<TypeTag>;
-};
+        template <class TypeTag>
+        struct WellModel<TypeTag, TTag::FlowProblemMech> {
+            using type = BlackoilGeomechWellModel<TypeTag>;
+        };
 
-template <class TypeTag>
-struct Simulator<TypeTag, TTag::EclFlowProblemMech>
-{
-    using type = Opm::Simulator<TypeTag>;
-};
+        template <class TypeTag>
+        struct Simulator<TypeTag, TTag::FlowProblemMech> {
+            using type = Opm::Simulator<TypeTag>;
+        };
 
-} // namespace Opm::Properties
-
-namespace Opm::Parameters
-{
-} // namespace Opm::Parameters
-
-#endif // OPM_MECHTYPETAG_HPP_INCLUDED
+    }
+}
+namespace Opm {
+namespace Parameters {
+}
+}
